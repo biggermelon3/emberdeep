@@ -85,9 +85,7 @@ namespace PhysicalAssembly.Editor
             var target=NamedBuildTarget.Android; string apk=export?exportDirectory:config.ApkPath(platform),package=packageOverride??config.Package,product=config.Product,name=config.name,version=config.Version??"";bool eyeGaze=config.PicoEyeGaze,handsOnly=config.PicoHandsOnly;var icon=config.Icon;int versionCode=config.VersionCode;
             bool exportBefore=EditorUserBuildSettings.exportAsGoogleAndroidProject;
             var remove=Trimmed(config.RemovePermissions);
-            var exclude=Trimmed(config.ExcludeResources).Select(p=>p.Replace('\\','/').TrimEnd('/')).Distinct().ToArray();
-            foreach(var path in exclude)
-                if(!(path+"/").Contains("/Resources/")) throw new InvalidOperationException($"{config.name} excludes {path}, which isn't in a Resources folder.");
+            var exclude=Excludes(config);
             var session=new Session { config=name,platform=platform.ToString(),packageId=PlayerSettings.GetApplicationIdentifier(target),productName=PlayerSettings.productName,
                 iconSwapped=icon,icon=DefaultIconPath(),versionSwapped=version!="",version=PlayerSettings.bundleVersion,
                 versionCodeSwapped=versionCode>0,versionCode=PlayerSettings.Android.bundleVersionCode,removePermissions=remove,excluded=exclude };
@@ -121,6 +119,13 @@ namespace PhysicalAssembly.Editor
             finally { EditorUserBuildSettings.exportAsGoogleAndroidProject=exportBefore; Restore(session); }
         }
         static string[] Trimmed(string[] values)=>(values??new string[0]).Select(p=>p?.Trim()).Where(p=>!string.IsNullOrEmpty(p)).Distinct().ToArray();
+        static string[] Excludes(DeployConfig config)
+        {
+            var exclude=Trimmed(config.ExcludeResources).Select(p=>p.Replace('\\','/').TrimEnd('/')).Distinct().ToArray();
+            foreach(var path in exclude)
+                if(!(path+"/").Contains("/Resources/")) throw new InvalidOperationException($"{config.name} excludes {path}, which isn't in a Resources folder.");
+            return exclude;
+        }
 
         // DeployConfig.ExcludeResources wait out the build in ExcludedFolder: the n-th one in <ExcludedFolder>/<n>/, so
         // putting them back (Restore, or Recover after a crash) needs nothing but the list. Moves keep GUIDs and metas, so
@@ -167,15 +172,27 @@ namespace PhysicalAssembly.Editor
                 AssetDatabase.DeleteAsset(ExcludedFolder);
         }
         // A config that builds itself (DeployConfig.BuildsItself) sets and restores its own settings; this only frames it.
+        // Its ExcludeResources still wait out the build (ExcludeResourcesStep, Emberdeep 1.1.0: Unity puts every Resources
+        // folder in every APK, so its first 1.1.0 build carried SnapCar's scenery and Tiny Tailor's folk, 326 MB). The
+        // session only puts them back (Restore, or Recover after a crash); the other settings it records are as found.
         static BuildReport BuildItself(DeployConfig config,DevicePlatform platform,bool development,bool clean)
         {
             // The build unloads the config: read everything from it now.
             string apk=config.ApkPath(platform),package=config.Package,product=config.Product,name=config.name,version=config.VersionName;
-            Directory.CreateDirectory(Path.GetDirectoryName(apk)); File.Delete(apk); File.Delete(apk+".json");
-            var clock=Stopwatch.StartNew();
-            var report=config.BuildItself(platform,apk,development,clean);
-            Finish(report,apk,name,platform,package,product,version,development,(float)clock.Elapsed.TotalSeconds,new string[0]);
-            return report;
+            var exclude=Excludes(config);
+            var session=new Session { config=name,platform=platform.ToString(),packageId=PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android),
+                productName=PlayerSettings.productName,icon=DefaultIconPath(),version=PlayerSettings.bundleVersion,versionCode=PlayerSettings.Android.bundleVersionCode,
+                removePermissions=new string[0],excluded=exclude };
+            Directory.CreateDirectory(Path.GetDirectoryName(SessionPath)); File.WriteAllText(SessionPath,JsonUtility.ToJson(session,true)); Current=session;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(apk)); File.Delete(apk); File.Delete(apk+".json");
+                var clock=Stopwatch.StartNew();
+                var report=config.BuildItself(platform,apk,development,clean);
+                Finish(report,apk,name,platform,package,product,version,development,(float)clock.Elapsed.TotalSeconds,new string[0],0,exclude);
+                return report;
+            }
+            finally { Restore(session); }
         }
         static void Finish(BuildReport report,string apk,string name,DevicePlatform platform,string package,string product,string versionName,bool development,float seconds,string[] remove,int versionCode=0,string[] excluded=null)
         {

@@ -20,6 +20,11 @@ MonoBehaviour:
   Icon: {fileID: 0}
   Version: 
   RemovePermissions: []
+  ExcludeResources:
+  - Assets/MetaHackthone/Resources/SceneryDetailCatalog.asset
+  - Assets/TinyTailor/Resources/Folk
+  - Assets/TinyTailor/Resources/Music
+  - Assets/HandFleet/Resources/HandFleetVFX
   Quest: 1
   Pico: 1
   PicoEyeGaze: 0
