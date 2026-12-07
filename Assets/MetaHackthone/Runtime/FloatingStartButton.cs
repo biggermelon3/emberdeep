@@ -56,6 +56,7 @@ namespace PhysicalAssembly
             if(glow) glow.sortingOrder=1;
             if(border) border.sortingOrder=2;
             if(icon) icon.sortingOrder=3;
+            if(icon) { icon.transform.localScale=Vector3.one; icon.transform.localPosition=new Vector3(0,0,-.60f); }
             RefreshColors();
         }
         public void Configure(DownhillSettings tuning,string title,Color accent,SandboxTileIcon kind)
@@ -72,16 +73,6 @@ namespace PhysicalAssembly
             }
         }
         public bool RewardPulse { get; set; }
-        public void ConfigurePalmTile()
-        {
-            transform.localScale=new Vector3(.20f,.055f,.008f);
-            if(icon) { icon.transform.localScale=new Vector3(.25f,.9f,1); icon.transform.localPosition=new Vector3(-.32f,-.117f,-.60f); }
-            if(label) {
-                label.text=caption.Replace('\n',' '); label.characterSize=.0018f;
-                label.transform.localPosition=new Vector3(.09f,0,-.65f);
-                label.transform.localScale=new Vector3(5,1/.055f,125);
-            }
-        }
         Mesh ActionIcon(SandboxTileIcon kind)
         {
             var vertices=new List<Vector3>(); var triangles=new List<int>();

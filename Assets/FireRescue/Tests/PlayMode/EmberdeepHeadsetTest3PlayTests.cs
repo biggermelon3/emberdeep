@@ -139,7 +139,7 @@ namespace FireRescue.Tests
             EmberdeepPlayArea.SetTilted(false); // the slider test reads FLAT chosen (tilted is the default since headset test 4)
             yield return LoadCamp();var camp=Camp;camp.enabled=false;camp.ShowPage(EmberdeepCamp.MenuPage.Settings);yield return null;Physics.SyncTransforms();
             Assert.IsTrue(camp.OptionChosen("Board flat"));Assert.IsFalse(camp.OptionChosen("Board tilted"));
-            Assert.IsTrue(camp.OptionChosen("Water hand left"));Assert.IsFalse(camp.OptionChosen("Water hand right"));
+            Assert.IsTrue(camp.OptionChosen("Water hand right"),"right by default (2026-12-05)");Assert.IsFalse(camp.OptionChosen("Water hand left"));
             Assert.IsFalse(camp.MenuRoot.GetComponentsInChildren<Transform>(true).Any(t=>t.name.EndsWith(" chosen")),"no underline marks");
             var track=CampButton(camp,"Height track");var page=track.transform.parent;float y=track.transform.localPosition.y;
             var hand=HandOrigin(camp,false);

@@ -14,13 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
   m_GroupName: Localization-Assets-en
   m_GUID: fb8641f90bf138c4394c459b365698db
-  m_SerializeEntries:
-  - m_GUID: 1ba010a62a2b440459b12a5bb45026c1
-    m_Address: LiberationSans
-    m_ReadOnly: 1
-    m_SerializedLabels:
-    - Locale-en
-    FlaggedDuringContentUpdateRestriction: 0
+  m_SerializeEntries: []
   m_ReadOnly: 1
   m_Settings: {fileID: 11400000, guid: d70a78b59eacb89408e05b8322a51be0, type: 2}
   m_SchemaSet:

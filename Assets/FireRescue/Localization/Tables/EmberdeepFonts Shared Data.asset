@@ -19,6 +19,14 @@ MonoBehaviour:
     m_Key: ui.font
     m_Metadata:
       m_Items: []
+  - m_Id: 6330372263231488
+    m_Key: ui.font.caps
+    m_Metadata:
+      m_Items: []
+  - m_Id: 6330372309368832
+    m_Key: ui.font.title
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items:
     - rid: 3481149840717512731
@@ -36,6 +44,14 @@ MonoBehaviour:
       data:
         m_Entries:
         - m_KeyId: 3054010368
+          m_TableCodes:
+          - en
+          - zh-Hans
+        - m_KeyId: 6330372263231488
+          m_TableCodes:
+          - en
+          - zh-Hans
+        - m_KeyId: 6330372309368832
           m_TableCodes:
           - en
           - zh-Hans

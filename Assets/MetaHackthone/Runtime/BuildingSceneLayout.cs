@@ -7,6 +7,7 @@ namespace PhysicalAssembly
     public sealed class BuildingSceneLayout : MonoBehaviour
     {
         public bool Authored;
+        public SandboxLevelLayout[] LevelLayouts = System.Array.Empty<SandboxLevelLayout>();
         [Tooltip("Main tabletop collider, used to report its actual height above the tracked floor.")]
         public Collider Surface;
         public Transform Menu;

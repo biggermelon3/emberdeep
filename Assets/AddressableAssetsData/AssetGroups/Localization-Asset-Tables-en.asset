@@ -14,13 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
   m_GroupName: Localization-Asset-Tables-en
   m_GUID: 5fe618dd3dde29d4191ff4a47fbc5a91
-  m_SerializeEntries:
-  - m_GUID: 206886639573e4049a3ec39c210f8fe9
-    m_Address: EmberdeepFonts_en
-    m_ReadOnly: 1
-    m_SerializedLabels:
-    - Locale-en
-    FlaggedDuringContentUpdateRestriction: 0
+  m_SerializeEntries: []
   m_ReadOnly: 1
   m_Settings: {fileID: 11400000, guid: d70a78b59eacb89408e05b8322a51be0, type: 2}
   m_SchemaSet:

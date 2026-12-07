@@ -34,6 +34,9 @@ namespace CloudGarden.ShadowPuzzle
         // Lit lamps only: the beam that lights the pile and the glowing lens (Lamps dims both).
         readonly Light[] beams=new Light[2];
         readonly Renderer[] lenses=new Renderer[2];
+        readonly List<GameObject> lampModels=new List<GameObject>();
+        // Each lamp's head: at the light, its forward aimed at the pile's rest position (a host can hang its own model on it).
+        public readonly Transform[] lampHeads=new Transform[2];
         public readonly Vector3[] wallCentres=new Vector3[2];
         public readonly Quaternion[] wallFacing=new Quaternion[2];
         readonly Transform root;
@@ -73,23 +76,38 @@ namespace CloudGarden.ShadowPuzzle
                 }
                 Lamp(k,lit);
             }
-            Cylinder("Rest marker",new Vector3(Torch2Projection.Home.x,.002f,Torch2Projection.Home.z),new Vector3(.20f,.002f,.20f),new Color(.20f,.27f,.30f));
+            RestMarker=Cylinder("Rest marker",new Vector3(Torch2Projection.Home.x,.002f,Torch2Projection.Home.z),new Vector3(.20f,.002f,.20f),new Color(.20f,.27f,.30f));
         }
+        // The disc on the table under the orb's rest position.
+        public GameObject RestMarker{get;private set;}
         void Lamp(int k,bool lit)
         {
             // Fixed lamp on a stand, aimed at the pile's rest position.
             var position=Torch2Projection.Lamps[k];var head=new GameObject("Lamp "+k).transform;head.SetParent(root,false);
-            head.localPosition=position;head.localRotation=Quaternion.LookRotation(Torch2Projection.Home-position,Vector3.up);
-            Cylinder("Lamp stand",new Vector3(position.x,position.y*.5f,position.z),new Vector3(.012f,position.y*.5f,.012f),new Color(.12f,.12f,.13f));
-            Cylinder("Lamp foot",new Vector3(position.x,.006f,position.z),new Vector3(.09f,.006f,.09f),new Color(.12f,.12f,.13f));
-            Cylinder("Lamp body",new Vector3(0,0,-.06f),new Vector3(.05f,.06f,.05f),lit?new Color(.30f,.30f,.32f):new Color(.16f,.16f,.17f),head).transform.localRotation=Quaternion.Euler(90,0,0);
-            var lens=Cylinder("Lamp lens",Vector3.zero,new Vector3(.046f,.002f,.046f),lit?Color.white:new Color(.2f,.2f,.2f),head);lens.transform.localRotation=Quaternion.Euler(90,0,0);
+            head.localPosition=position;head.localRotation=Quaternion.LookRotation(Torch2Projection.Home-position,Vector3.up);lampHeads[k]=head;
+            lampModels.Add(Cylinder("Lamp stand",new Vector3(position.x,position.y*.5f,position.z),new Vector3(.012f,position.y*.5f,.012f),new Color(.12f,.12f,.13f)));
+            lampModels.Add(Cylinder("Lamp foot",new Vector3(position.x,.006f,position.z),new Vector3(.09f,.006f,.09f),new Color(.12f,.12f,.13f)));
+            var body=Cylinder("Lamp body",new Vector3(0,0,-.06f),new Vector3(.05f,.06f,.05f),lit?new Color(.30f,.30f,.32f):new Color(.16f,.16f,.17f),head);body.transform.localRotation=Quaternion.Euler(90,0,0);lampModels.Add(body);
+            var lens=Cylinder("Lamp lens",Vector3.zero,new Vector3(.046f,.002f,.046f),lit?Color.white:new Color(.2f,.2f,.2f),head);lens.transform.localRotation=Quaternion.Euler(90,0,0);lampModels.Add(lens);
             if(!lit)return;
             lens.GetComponent<Renderer>().sharedMaterial=glow;lenses[k]=lens.GetComponent<Renderer>();
             var spot=new GameObject("Lamp beam").AddComponent<Light>();spot.transform.SetParent(head,false);spot.type=LightType.Spot;
             spot.spotAngle=Torch2Projection.HalfAngle*2+8;spot.range=2.5f;spot.intensity=BeamIntensity;spot.color=Warm;spot.shadows=LightShadows.None;beams[k]=spot;
         }
         const float BeamIntensity=2.2f;
+        // Whether lamp k lights its wall in this level.
+        public bool Lit(int k)=>beams[k]!=null;
+        // Only the light: the stands, bodies and lenses go (a host that shows the lamps by what they light).
+        public void RemoveLampModels()
+        {
+            foreach(var model in lampModels)Kill(model);
+            lampModels.Clear();for(int k=0;k<2;k++)lenses[k]=null;
+        }
+        // The walls (frames, lit walls, shadows) shown or hidden, for a host that brings them in its own way.
+        public void ShowWalls(bool on)
+        {
+            for(int k=0;k<2;k++){if(frames[k])frames[k].enabled=on;if(wallQuads[k])wallQuads[k].enabled=on;if(shadowQuads[k])shadowQuads[k].enabled=on;}
+        }
         // 0 = lamps off (the walls go dark through Light's colour), 1 = on.
         public void Lamps(float level)
         {
@@ -119,6 +137,22 @@ namespace CloudGarden.ShadowPuzzle
             float aspect=texture.width/(float)texture.height,wallAspect=W/(float)H;
             var rect=aspect>wallAspect?new Vector4(wallAspect/aspect,1,(1-wallAspect/aspect)*.5f,0):new Vector4(1,aspect/wallAspect,0,(1-aspect/wallAspect)*.5f);
             foreach(var m in new[]{slides[wall],slides[2+wall]}){m.SetTexture("_Slide",texture);m.SetVector("_SlideRect",rect);}
+        }
+        // How much brighter the lit walls are, 0 to 1 (a lock coming in, Torch2Workshop.HoldToSolve): the lamp light gains up
+        // to BrightGain and the slide's darkest value rises to BrightFloor, so the picture lifts into the light. Only the
+        // lit walls: the shadow quads keep their own materials, so the shadow stays as dark and stands out more. Seen
+        // 2026-11-15 on Bon Voyage: .3/.75 burned the slide (clouds, airfield) out to white; .2/.68 lifts it and keeps it.
+        public const float BrightGain=.2f,BrightFloor=.68f;
+        float slideFloor=-1;
+        public void Bright(float amount)
+        {
+            amount=Mathf.Clamp01(amount);
+            for(int k=0;k<2;k++)
+            {
+                var m=slides[k];if(!m)continue;
+                if(slideFloor<0)slideFloor=m.GetFloat("_SlideFloor");
+                m.SetFloat("_Bright",1+BrightGain*amount);m.SetFloat("_SlideFloor",Mathf.Lerp(slideFloor,Mathf.Max(slideFloor,BrightFloor),amount));
+            }
         }
         // blur: as a fraction of the slide's width (0 = sharp); mix: how strongly the slide tints the lamp light.
         public void Focus(int wall,float blur,float saturation,float mix)

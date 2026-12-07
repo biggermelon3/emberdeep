@@ -9,8 +9,11 @@ namespace PhysicalAssembly
         void Awake() => Capture();
         public void Capture()
         {
-            owned=GetComponentsInChildren<MeshFilter>().Select(f=>f.sharedMesh).Where(m=>m && (m.name=="Recessed wheel mesh" || m.name=="Wooden prism" || m.name=="GridMarkers" || m.name=="Sandbox drill mesh")).Cast<Object>()
-                .Concat(GetComponentsInChildren<Renderer>().SelectMany(r=>r.sharedMaterials)).Concat(GetComponentsInChildren<Collider>().Select(c=>c.sharedMaterial)).Where(o=>o).Distinct().ToArray();
+            // Art visuals keep the factory mesh only on its MeshCollider, and their materials are shared assets.
+            owned=GetComponentsInChildren<MeshFilter>().Select(f=>f.sharedMesh).Concat(GetComponentsInChildren<MeshCollider>().Select(c=>c.sharedMesh))
+                .Where(m=>m && (m.name=="Recessed wheel mesh" || m.name=="Wooden prism" || m.name=="GridMarkers" || m.name=="Sandbox drill mesh")).Cast<Object>()
+                .Concat(GetComponentsInChildren<Renderer>().SelectMany(r=>r.sharedMaterials)).Concat(GetComponentsInChildren<Collider>().Select(c=>c.sharedMaterial))
+                .Where(o=>o && !CarPartArtLibrary.IsShared(o)).Distinct().ToArray();
         }
         public void ReleaseOwnership() => owned=null;
         void OnDestroy() { if(owned!=null) foreach(var item in owned) if(item) {

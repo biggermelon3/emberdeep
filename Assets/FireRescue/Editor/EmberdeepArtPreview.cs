@@ -29,7 +29,15 @@ namespace FireRescue.Editor
                 var cuff=art.Create("GloveCuff",root.transform,Vector3.zero);cuff.localRotation=frame;
                 foreach(var r in cuff.GetComponentsInChildren<Renderer>())if(r.name.StartsWith("Sleeve"))r.sharedMaterial=hand;
                 var crystal=new GameObject("Crystal").AddComponent<EmberdeepManaCrystal>();crystal.transform.SetParent(root.transform,false);
-                crystal.transform.localPosition=new Vector3(.001f,.048f,-.016f);crystal.transform.localRotation=frame;
+                // Posed as in play (EmberdeepManaCrystal.TrySeat on the glove's back): between the wrist and the middle knuckle,
+                // SeatLift + GloveClearance out of the back, along the hand (EmberdeepManaCrystal.HandAxis), knuckle end tilted up
+                // GloveTilt. Bind pose: +Z out of the palm.
+                var bind=skinned.sharedMesh.bindposes;
+                Vector3 J(string name){int i=System.Array.FindIndex(bones,b=>b.name==name);return i>=0?(Vector3)bind[i].inverse.GetColumn(3):Vector3.zero;}
+                var gemFrame=Quaternion.LookRotation(EmberdeepManaCrystal.HandAxis(J("XRHand_Wrist"),J("XRHand_IndexProximal"),J("XRHand_MiddleProximal"),
+                    J("XRHand_RingProximal"),J("XRHand_LittleProximal"),Vector3.forward),Vector3.forward);
+                crystal.transform.localPosition=(J("XRHand_Wrist")+J("XRHand_MiddleProximal"))*.5f-gemFrame*Vector3.up*(EmberdeepManaCrystal.SeatLift+EmberdeepManaCrystal.GloveClearance);
+                crystal.transform.localRotation=gemFrame*Quaternion.AngleAxis(EmberdeepManaCrystal.GloveTilt,Vector3.right);
                 crystal.SendMessage("Awake",SendMessageOptions.DontRequireReceiver);crystal.SetFill(fill);
                 foreach(var t in root.GetComponentsInChildren<Transform>(true))t.gameObject.hideFlags=HideFlags.HideAndDontSave;
                 var lamp=new GameObject("Preview sun").AddComponent<Light>();lamp.transform.SetParent(root.transform,false);lamp.gameObject.hideFlags=HideFlags.HideAndDontSave;

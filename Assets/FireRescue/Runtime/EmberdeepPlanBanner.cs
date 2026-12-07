@@ -5,17 +5,17 @@ using UnityEngine.Rendering;
 namespace FireRescue
 {
     // Headset test 4 (2026-11-22, owner: "say clearly it's the Planning Phase at each level start"). Each level's Plan
-    // opens with a card over the piece tray: PLAN (a LoopSpec §13 label) and one prompt line (Plan is not a fight, so a
-    // sentence is allowed). After BigSeconds it shrinks into a small PLAN tag standing on the tray's front edge, and stays
-    // until the bell. Presentation only: FireRescueGame.Pieces decides when (PlanBannerWanted) and where (the tray).
-    // Placement (clear of everything else that shows in Plan, from the default tilted seat):
-    // - the card centres BigLift over the tray, ~38 deg under eye level, over the front rows: the bell hangs over the
-    //   field's middle at canopy height (~20 deg down), the readout strip and the weathervane are behind the board
-    //   (~10-17 deg), the rim's token and hourglass are on the front corners (~30+ deg aside), and the Plan spirit and its
-    //   subtitle are over the back corner on the water-hand side (FireRescueGame.Spirit.cs, ~20-25 deg down, aside);
-    // - the tower tip (over the tray's first tower) waits until the card has shrunk, so the two never stack;
-    // - the outcome banner and the results panel only come after the fight, when this is gone.
-    // World-upright and turned to the eye, so it reads the same on the flat and the tilted board.
+    // shows a card: PLAN (a LoopSpec §13 label) and one prompt line (Plan is not a fight, so a sentence is allowed), until
+    // the bell. Presentation only: FireRescueGame.Pieces decides when (PlanBannerWanted) and where the board is.
+    // Owner's playtest round 3 (2026-12-05): "bigger, and not shrink to the bottom (maybe same size, but to the top)". The
+    // card no longer opens over the tray and shrinks into a tag on its front edge: it stands at the top of the view,
+    // TopDistance out along the board's heading and TopUp over eye level (above the far side of the board: the
+    // weathervane's rooster reaches ~3.6 deg under eye level from the tilted seat, the readout strip ~13), Grow x the old
+    // card's apparent size, and stays that way, line and all, until the bell. Clear of the bell and the tray's tower tip (both low and near), the rim's token (front
+    // corner) and the Plan spirit (back corner, ~20-25 deg down, aside). The tower tip still waits BigSeconds after the
+    // card opens, so the two never pop up together.
+    // World-upright and turned to the eye, so it reads the same on the flat and the tilted board. Its spot is taken from
+    // the eye when the card opens and held (seat-anchored, not head-following); a recenter moves it.
     [DefaultExecutionOrder(10020)] // after EmberdeepLocalizedText swaps the words, so the fit measures the shown text
     public sealed class EmberdeepPlanBanner : MonoBehaviour
     {
@@ -23,14 +23,14 @@ namespace FireRescue
         // m: letter heights (the rendered line box), gap, padding, border, widest line.
         // The card is ~43 cm from the default seat: title ~5 deg tall, the line ~1.9 deg, at most ~40 deg wide.
         public const float TitleHeight=.04f,LineHeight=.014f,LineGap=.006f,Pad=.012f,Border=.002f,MaxWidth=.30f;
-        // The small tag: title only, SmallTitle letter height (m).
-        public const float SmallTitle=.014f;
-        // Big card: its centre BigLift (m) over the tray's top (clear over the towers, 11.5 cm tall in the tray). Small tag:
-        // its foot SmallLift (m) over the tray's front edge, just over the rim (1 cm), turned up to the eye.
-        // BigToward (m) toward the eye, flat: on the tilted board the front row's fire cues lean toward the player and
-        // stood in front of the card's top half (first capture); 6 cm puts the whole card clearly nearer than them.
-        public const float BigLift=.22f,BigToward=.06f,SmallLift=.012f;
-        public const float BigSeconds=3f,ShrinkSeconds=.45f,AppearSeconds=.25f;
+        // The card's letter sizes above are the old card's, ~.55 m from the seat (OldDistance). At the top it stands TopDistance
+        // (m) out and TopUp (deg) over eye level, scaled so it looks Grow x as big as the old card (TopScale). At TopUp 3.5 its
+        // ~11.8 deg tall card's foot is ~2.4 deg under eye level, clear over the rooster (first try, 3 deg under, hid it).
+        public const float Grow=1.4f,OldDistance=.55f,TopDistance=1f,TopUp=3.5f,TopScale=Grow*TopDistance/OldDistance;
+        // The eye moved this far (m, a recenter) since the card took its spot: it takes it again.
+        public const float Retake=.15f;
+        // BigSeconds: how long the tower tip waits after the card opens (FireRescueGame.PlanCardBig).
+        public const float BigSeconds=3f,AppearSeconds=.25f;
 
         Transform panel;TextMesh title,line;Renderer fill,rim;
         Material plate,titleMaterial,lineMaterial;Mesh fillMesh,rimMesh;MaterialPropertyBlock block;
@@ -38,17 +38,19 @@ namespace FireRescue
         // card), like the rim HUD (EmberdeepRimHud AfterVeil/TextQueue): the plate depth-tested, so a hand in front of it
         // still shows; the words on top (the TextMesh font shader ignores depth).
         public const int PlateQueue=3150,TextQueue=3200;
-        float age;bool small;string lineSource=Line;
+        float age;string lineSource=Line;
         // The game's per-frame answer: show or not, where, and whether a new Plan just started. Polled in LateUpdate, so
         // frames where the game's Update returns early (rim input, pause) never make it blink.
-        public delegate bool Frame(out Vector3 big,out Vector3 front,out Camera eye,out bool hasPieces,out bool restart);
+        // ahead: the board's heading, flat (world).
+        public delegate bool Frame(out Vector3 ahead,out Camera eye,out bool hasPieces,out bool restart);
         Frame frame;
         public void Bind(Frame source)=>frame=source;
-        Vector3 bigAt,smallAt;Camera eye;
+        Vector3 ahead=Vector3.forward,topAt,takenFrom;bool placed;Camera eye;
         public bool Visible=>panel && panel.gameObject.activeSelf;
-        // True while the card is (or is turning into) the big one.
+        // True for the card's first BigSeconds (the tower tip waits for them).
         public bool Big=>Visible && age<BigSeconds;
-        public bool Small=>Visible && age>=BigSeconds;
+        // Where the card stands (world): its centre, held from when it opened.
+        public Vector3 TopAt=>topAt;
         public float Age=>age;
         public TextMesh TitleText=>title;
         public TextMesh LineText=>line;
@@ -73,7 +75,7 @@ namespace FireRescue
             plate=source?new Material(source){name="Plan banner plate",renderQueue=PlateQueue}:new Material(Shader.Find("Universal Render Pipeline/Unlit")){name="Plan banner plate",renderQueue=PlateQueue};
             fillMesh=new Mesh{name="Plan banner plate"};rimMesh=new Mesh{name="Plan banner rim"};
             rim=Quad("Plan rim",panel,rimMesh,.002f);fill=Quad("Plan plate",panel,fillMesh,.001f);
-            title=Text("Plan title",Title,new Color(1,.83f,.42f));line=Text("Plan line",Line,new Color(.97f,.94f,.86f));
+            title=EmberdeepLocalizedText.Title(Text("Plan title",Title,new Color(1,.83f,.42f)));line=Text("Plan line",Line,new Color(.97f,.94f,.86f));
             Tint(rim,new Color(.78f,.6f,.27f));Tint(fill,new Color(.12f,.09f,.07f));
             panel.gameObject.SetActive(false);
         }
@@ -93,43 +95,39 @@ namespace FireRescue
         void Tint(Renderer r,Color color){if(!r)return;block.Clear();block.SetColor("_BaseColor",color);r.SetPropertyBlock(block);}
 
         // A new Plan phase: the big card again.
-        public void Restart(){age=0;small=false;if(panel)panel.gameObject.SetActive(false);}
-        // Each frame it shows (from LateUpdate, or a test). big: world point (the tray's top centre); front: the tray's
-        // front edge (world).
-        // Time only runs while it is shown, so a pause does not eat the big card.
-        public void Show(Vector3 big,Vector3 front,Camera view,bool hasPieces,float dt)
+        public void Restart(){age=0;placed=false;if(panel)panel.gameObject.SetActive(false);}
+        // Each frame it shows (from LateUpdate, or a test). heading: the board's heading (world, flattened here).
+        // Time only runs while it is shown, so a pause does not eat the card's first seconds.
+        public void Show(Vector3 heading,Camera view,bool hasPieces,float dt)
         {
-            Ensure();bigAt=big;smallAt=front;eye=view;
+            Ensure();eye=view;heading.y=0;if(heading.sqrMagnitude>1e-6f)ahead=heading.normalized;
             // Written only when the English changes: the localizer swaps the shown text, so never write it back each frame.
             string want=hasPieces?Line:LineNoPieces;if(lineSource!=want){lineSource=want;line.text=want;}
             if(!panel.gameObject.activeSelf){panel.gameObject.SetActive(true);}
             else age+=Mathf.Clamp(dt,0,.1f);
-            bool nowSmall=age>=BigSeconds;
-            if(nowSmall!=small){small=nowSmall;line.gameObject.SetActive(!small);Size=Vector2.zero;}
             Fit();Place();
         }
         public void Hide(){if(panel && panel.gameObject.activeSelf)panel.gameObject.SetActive(false);}
         void LateUpdate()
         {
             if(frame==null)return;
-            bool show=frame(out var big,out var front,out var view,out bool hasPieces,out bool restart);
+            bool show=frame(out var heading,out var view,out bool hasPieces,out bool restart);
             if(restart)Restart();
-            if(show)Show(big,front,view,hasPieces,Time.unscaledDeltaTime);else Hide();
+            if(show)Show(heading,view,hasPieces,Time.unscaledDeltaTime);else Hide();
         }
         void Place()
         {
             float appear=Mathf.SmoothStep(.85f,1,Mathf.Clamp01(age/AppearSeconds));
-            float shrink=Mathf.SmoothStep(0,1,Mathf.Clamp01((age-BigSeconds)/ShrinkSeconds));
             var up=Vector3.up;
-            // Big: centred BigLift over the tray. Small: foot on the tray's front edge.
-            float scale=Mathf.Lerp(1,SmallTitle/TitleHeight,shrink)*(age<BigSeconds?appear:1);
-            var toEye=eye?eye.transform.position-bigAt:Vector3.back;toEye.y=0;
-            var bigCentre=bigAt+up*BigLift+(toEye.sqrMagnitude>1e-6f?toEye.normalized*BigToward:Vector3.zero);
-            // The tag's foot sits on the edge; it rises along its own up (turned to the eye), so it leans back over the rim.
-            var foot=smallAt+up*SmallLift;
-            var toFoot=eye?foot-eye.transform.position:Vector3.forward;if(toFoot.sqrMagnitude<1e-6f)toFoot=Vector3.forward;
-            var smallCentre=foot+Quaternion.LookRotation(toFoot.normalized,up)*Vector3.up*(Size.y*SmallTitle/TitleHeight*.5f);
-            var centre=Vector3.Lerp(bigCentre,smallCentre,shrink);
+            // The top spot: TopDistance out along the board's heading, TopUp over the eye, from where the eye was.
+            var from=eye?eye.transform.position:transform.position;
+            if(!placed || (from-takenFrom).sqrMagnitude>Retake*Retake)
+            {
+                placed=true;takenFrom=from;float a=TopUp*Mathf.Deg2Rad;
+                topAt=from+ahead*(Mathf.Cos(a)*TopDistance)+up*(Mathf.Sin(a)*TopDistance);
+            }
+            float scale=TopScale*appear;
+            var centre=topAt;
             var look=eye?centre-eye.transform.position:Vector3.forward;
             if(look.sqrMagnitude<1e-6f)look=Vector3.forward;
             // Sizes are metres: undo the parent's scale (it hangs under the arena, which is scaled to the miniature).

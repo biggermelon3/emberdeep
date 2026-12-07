@@ -15,14 +15,14 @@ MonoBehaviour:
   m_GroupName: Localization-Locales
   m_GUID: a93f49576dfee614ebd3270e266bb02e
   m_SerializeEntries:
-  - m_GUID: b7924880d07b7a44a8707c875e9fa094
-    m_Address: zh-Hans
+  - m_GUID: 301a6ac1e7f611b489c51573aa2762bb
+    m_Address: English
     m_ReadOnly: 1
     m_SerializedLabels:
     - Locale
     FlaggedDuringContentUpdateRestriction: 0
-  - m_GUID: b9033a9c5e874504883ea2b2e72c17fd
-    m_Address: en
+  - m_GUID: f62b448860f54794d9b29565b46e219e
+    m_Address: Chinese (Simplified)
     m_ReadOnly: 1
     m_SerializedLabels:
     - Locale

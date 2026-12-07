@@ -22,8 +22,10 @@ namespace PhysicalAssembly.Editor
                 if(owner.Downhill)
                 {
                     var presentation=owner.Downhill.GetComponent<DownhillPresentation>();
-                    if(presentation && GUILayout.Button("Select / frame table (scale this group)")) DesignModeEditor.Frame(presentation.WorkbenchVisuals);
-                    if(GUILayout.Button("Select / frame course")) DesignModeEditor.Frame(owner.Downhill.SandboxFrame);
+                    var groups=owner.Downhill.GetComponent<SandboxLevelLayout>();
+                    if(GUILayout.Button("Select Building Area")) DesignModeEditor.Frame(groups?groups.BuildingRoot:owner.Downhill.WorkbenchFrame);
+                    if(groups && groups.BuildingRoot && GUILayout.Button("Select Player Start")) { SandboxPlayerStartAuthoring.Ensure(groups); DesignModeEditor.Frame(groups.PlayerStart); }
+                    if(GUILayout.Button("Select Sandbox Level")) DesignModeEditor.Frame(groups?groups.SandboxRoot:owner.Downhill.SandboxFrame);
                     if(GUILayout.Button("Select / frame vehicle spawn")) DesignModeEditor.Frame(owner.Spawns!=null && owner.Spawns.Length>0 && owner.Spawns[0]?owner.Spawns[0].transform:null);
                     if(GUILayout.Button("Select / frame simulation start")) DesignModeEditor.Frame(owner.Downhill.StartPoint);
                     if(GUILayout.Button("Select / frame finish region")) DesignModeEditor.Frame(owner.Downhill.FinishArea?owner.Downhill.FinishArea.transform:null);

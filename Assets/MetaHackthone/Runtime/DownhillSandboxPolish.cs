@@ -15,6 +15,7 @@ namespace PhysicalAssembly
         {
             if(!Core || kit.Count==0) return;
             EnsureReward();
+            if(FactoryLevel && FactoryLevel.AuthoredObjects && !Course.BuildArea) return;
             if(!Course.BuildArea) {
                 var go=new GameObject("Sandbox building boundary"); go.transform.SetParent(Course.WorkbenchFrame,false);
                 Course.BuildArea=go.AddComponent<BuildingArea>();
@@ -27,7 +28,12 @@ namespace PhysicalAssembly
                 go.transform.localPosition=bounds.center;
                 Course.BuildArea.Size=Vector3.one*Mathf.Max(bounds.size.x,bounds.size.y,bounds.size.z);
             }
-            if(!volume) { volume=Course.BuildArea.GetComponent<SandboxBuildVolume>(); if(!volume) volume=Course.BuildArea.gameObject.AddComponent<SandboxBuildVolume>(); volume.Rebuild(); }
+            if(!volume) {
+                volume=Course.BuildArea.GetComponent<SandboxBuildVolume>();
+                if(!volume && FactoryLevel && FactoryLevel.AuthoredObjects) return;
+                if(!volume) volume=Course.BuildArea.gameObject.AddComponent<SandboxBuildVolume>();
+                volume.Rebuild();
+            }
             volume.SetVisible(IsBuilding);
             if(!IsBuilding || Workshop.RepositionRequested) return;
             foreach(var pair in boundaryReturns.ToArray()) {

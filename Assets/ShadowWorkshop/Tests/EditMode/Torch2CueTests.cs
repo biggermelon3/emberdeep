@@ -99,7 +99,7 @@ namespace CloudGarden.Tests
         [TestCaseSource(nameof(Ids))] public void ShippedLevelsStartColdAndSnapFromATypicalNearMiss(string id)
         {
             var level=Torch2Level.Load(id);var p=new Torch2Projection(level);
-            p.Render(p.Start,Torch2Projection.Home);p.Evaluate();bool far=Quaternion.Angle(p.Start,p.Solution)>level.lookalikeAngle;
+            p.Render(p.Start,Torch2Projection.Home);p.Evaluate();bool far=p.AngleToAnswer(p.Start)>level.lookalikeAngle;
             Assert.LessOrEqual(Torch2Tier.Target(p.Score.warmth,p.Score.Ready,far,level.tiers,0),1,"the start reads cold or stirring");
             p.Render(p.Solution,Torch2Projection.Home);p.Evaluate();Assert.AreEqual(4,Torch2Tier.Target(p.Score.warmth,p.Score.Ready,false,level.tiers,0));
             // Released 10 degrees off about a random axis, the median pose is warm enough to snap.

@@ -52,7 +52,7 @@ namespace PhysicalAssembly
         public void StartRun(){ResetVehicle();furthest=Course.Project(core.MainBody.Rigidbody.position).Distance;Running=true;foreach(var b in bodies){b.isKinematic=false;b.useGravity=true;b.collisionDetectionMode=CollisionDetectionMode.ContinuousDynamic;b.ResetInertiaTensor();b.linearVelocity=Vector3.zero;b.angularVelocity=Vector3.zero;b.WakeUp();}core.World.Collisions.Reapply();}
         void UpdateMass(){if(massBodies==null || massTopology!=core.World.TopologyVersion){massTopology=core.World.TopologyVersion;massBodies=core.World.GetConnectedParts(core.InstanceId).SelectMany(p=>p.Bodies).Select(b=>b.Rigidbody).ToArray();}float mass=0;var sum=Vector3.zero;foreach(var b in massBodies){mass+=b.mass;sum+=b.worldCenterOfMass*b.mass;}CenterOfMass=sum/Mathf.Max(.0001f,mass);}
         public bool DrillActive(AssemblyPart drill)=>Running&&!Finished&&!(UsesConnectionArea && SplineActive)&&(Course.Markers || checkpoint>=2)&&drill.Kind==PartKind.DownhillDrill&&core.World.GetConnectedParts(core.InstanceId).Contains(drill);
-        public void SweepDrill(AssemblyPart part,Vector3 from,Vector3 to,float radius){if(DrillActive(part))Course.TryDrill(from,to,radius);}
+        public void SweepDrill(AssemblyPart part,Vector3 from,Vector3 to,float radius){if(DrillActive(part))Course.TryDrill(from,to,radius,part);}
         void FixedUpdate()
         {
             if(!Running||Finished)return;
@@ -91,7 +91,7 @@ namespace PhysicalAssembly
             Progress=UsesConnectionArea?(Mathf.Min(d,Course.TurnStart)+Mathf.Max(0,d-Course.LowerStart))/Mathf.Max(.001f,Course.Length-(Course.LowerStart-Course.TurnStart)):d/Course.Length;
             inverted=up<.1f?inverted+dt:0;
             rollback=supported&&Vector3.Dot(rb.linearVelocity,s.Tangent)<-.15f*Mathf.Sqrt(Course.WorldScale)?rollback+dt:0;
-            if(CheckWater()){Finish(false,"Vehicle fell into the water.");return;}
+            if(CheckWater(out var waterPoint,out var waterNormal)){var feedback=SandboxPresentation.For(core);if(feedback)feedback.Emit(SandboxSoundCue.Splash,waterPoint,core,waterNormal);Finish(false,"Vehicle fell into the water.");return;}
             if(Course.Markers?!Course.Markers.Inside(rb.position):Course.Coordinates(rb.position).y<-2){Finish(false,"Vehicle fell off the course.");return;}
             if(d>furthest+1.5f){Finish(false,"Missed a course section. Stay on the continuous road.");return;}
             furthest=Mathf.Max(furthest,d);
@@ -101,12 +101,17 @@ namespace PhysicalAssembly
             if((Course.Markers?Course.Markers.Passed(Course.Markers.Finish,rb.position):d>=Course.Length-1)&&checkpoint==2&&Course.WallBroken&&supported&&up>.75f&&Vector3.Dot(rb.rotation*Vector3.forward,s.Tangent)>.65f){Finish(true,"Waterfall Valley complete!");return;}
             Feedback=UsesConnectionArea && rollback>0?"Rolling backward":checkpoint==0?"Upper balance challenge":checkpoint==1?"Descending connection area":"Return lane: aim the drill at the yellow weak point";
         }
-        bool CheckWater()
+        bool CheckWater(out Vector3 point,out Vector3 normal)
         {
-            if(!Course.Markers) return waterContacts.Check(vehicleColliders,Course.transform.up,Course.Coordinates,Course.WaterVolumes,out _);
+            point=default;normal=Course.transform.up;
+            if(!Course.Markers) {
+                if(!waterContacts.Check(vehicleColliders,Course.transform.up,Course.Coordinates,Course.WaterVolumes,out var hit))return false;
+                foreach(var region in Course.WaterVolumes) if(region.Contains(hit)) {hit.y=region.max.y;break;}
+                point=Course.transform.TransformPoint(hit);return true;
+            }
             foreach(var volume in Course.Markers.WaterRegions) if(volume) {
                 if(!authoredWaterContacts.TryGetValue(volume,out var history)) authoredWaterContacts.Add(volume,history=new SandboxWaterContactHistory());
-                if(history.Check(vehicleColliders,volume.transform.up,volume.transform.InverseTransformPoint,new Bounds(volume.center,volume.size),out _))return true;
+                if(history.Check(vehicleColliders,volume.transform.up,volume.transform.InverseTransformPoint,new Bounds(volume.center,volume.size),out var hit)) {hit.y=volume.center.y+volume.size.y*.5f;point=volume.transform.TransformPoint(hit);normal=volume.transform.up;return true;}
             }
             return false;
         }

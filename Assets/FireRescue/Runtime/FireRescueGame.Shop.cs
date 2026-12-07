@@ -47,6 +47,8 @@ namespace FireRescue
             Refresh();return ok;
         }
         public bool UpgradeTower(){bool ok=Run.BuyTowerUpgrade();if(ok)Feedback.Rescue(1);Refresh();return ok;}
+        // REFILL (2026-12-03): the gem's passive refill rate and wait (FireRun.Progression).
+        public bool UpgradeRefill(){bool ok=Run.BuyRefillUpgrade();if(ok)Feedback.Rescue(1);Refresh();return ok;}
         public static float TowerRadiusCentimetres(float radius)=>radius*FireMiniature.Scale*100;
         public bool BuyShopSelection()
         {

@@ -12,7 +12,6 @@ namespace PhysicalAssembly.Editor
     {
         const string Folder="Assets/MetaHackthone/Generated/CombinedGridPad";
         const string MeshName="CenteredGridPad";
-        [MenuItem("MetaHackthone/Scene editing/Combine centered grid pad")]
         public static void Bake()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");

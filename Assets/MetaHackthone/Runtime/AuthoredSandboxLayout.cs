@@ -14,6 +14,11 @@ namespace PhysicalAssembly
             Level1.gameObject.SetActive(level==DesignLevelId.GravityGarage);
             Level2.gameObject.SetActive(level==DesignLevelId.WaterfallValley);
             var layout=GetComponent<BuildingSceneLayout>();
+            if(layout && layout.LevelLayouts!=null) foreach(var binding in layout.LevelLayouts) {
+                bool selected=binding.CourseId==(SandboxCourseId)level;
+                binding.gameObject.SetActive(selected);
+                if(selected) binding.Bind(layout);
+            }
             if(layout && layout.Spawns!=null) foreach(var spawn in layout.Spawns)
                 if(spawn) spawn.gameObject.SetActive(DesignLevelCatalog.PartAvailable(level,spawn.Kind));
         }

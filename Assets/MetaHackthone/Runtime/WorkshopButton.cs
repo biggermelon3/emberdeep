@@ -7,6 +7,7 @@ namespace PhysicalAssembly
         [Tooltip("Runtime action; independent of the object name or displayed label.")]
         public string Command;
         public Action Pressed;
+        public static event Action<WorkshopButton> Activated;
         public bool IsHovered { get; private set; }
         public bool IsSelected { get; private set; }
         bool interactable=true;
@@ -30,7 +31,7 @@ namespace PhysicalAssembly
         public void Press()
         {
             if(!interactable || Time.unscaledTime-lastPress<.45f) return;
-            lastPress=Time.unscaledTime; Debug.Log("METAHACKTHONE_MENU " + name); Pressed?.Invoke();
+            lastPress=Time.unscaledTime; Debug.Log("METAHACKTHONE_MENU " + name); Activated?.Invoke(this); Pressed?.Invoke();
         }
     }
 }

@@ -5,24 +5,34 @@ using System.IO;
 using System.Text;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
 namespace FireRescue.Tests
 {
-    // Headset test 2 (2026-11-22): "aiming at a tree's root sometimes doesn't count". On the real fireground, for every tree
-    // of a few levels, an open water palm near the seated eye points its palm normal at the visible trunk base, mid-trunk,
-    // crown and upper crown (the side facing the player), and FireRescueGame.PreviewPalmShot runs the live aim (gesture,
-    // assist, WaterJet flight, FireRun.WaterReaches). A shot counts when the splash waters that tree. Points hidden from the
-    // eye behind another tree are reported apart: a player cannot aim at them. Writes Logs/EmberdeepPalmAim/report.txt.
-    // Flat and Tilted boards (EmberdeepPlayArea), so the aim math holds in arena space.
+    // Owner 2026-12-03 (LoopSpec §3.2, §3.7, §4.6) on the real fireground, flat and Tilted boards (EmberdeepPlayArea):
+    //  - goddess water is not blocked by trees: the palm ray lands on the board, and the stream waters every tree and sheep
+    //    it flies through on the way, then splashes where it lands;
+    //  - the preview (FireRescueGame.PreviewPalmShot / SolvePalmShot) is exactly what the spray does: every shot is flown as
+    //    a real jet packet (the game's water targets and bodies) and the watered trees and sheep must match;
+    //  - no aim rings are drawn round trees or sheep;
+    //  - a burning sheep carries the trees' flame pin, its bar = Health.
+    // From the seated eye, for every tree of a few levels, an open water palm points its palm normal at the visible root,
+    // mid-trunk, crown and upper crown (the side facing the player); burning sheep get the same at their feet, body and
+    // flames. Points hidden from the eye behind another tree are reported apart. Writes Logs/EmberdeepPalmAim/*.txt.
     public sealed class EmberdeepPalmAimPlayTests
     {
         const string Folder="Logs/EmberdeepPalmAim";
         static readonly string[] Kinds={"root","trunk","crown","crown top"};
+        static readonly string[] SheepKinds={"feet","body","flames"};
         // Water-hand (left) palm positions from the eye: right, up, ahead along the board's flat heading (m).
         static readonly Vector3[] Palms={new(-.10f,-.20f,.22f),new(-.06f,-.15f,.32f),new(-.14f,-.10f,.16f)};
         static readonly string[] PalmNames={"low","reach","high"};
+        // *measured 2026-12-03* (Logs/EmberdeepPalmAim/report.txt): a root aim lands at the root, so its splash always
+        // reaches the tree unless a cabin or tower sphere in the way takes the water. Feet aims at a burning sheep likewise.
+        const float RootShare=.97f,FeetShare=.97f;
         bool hadHand,hadTilt;int savedHand,savedTilt;
 
         [SetUp] public void Setup()
@@ -35,190 +45,401 @@ namespace FireRescue.Tests
         {
             if(hadHand)PlayerPrefs.SetInt(EmberdeepWaterHand.PrefsKey,savedHand);else PlayerPrefs.DeleteKey(EmberdeepWaterHand.PrefsKey);
             if(hadTilt)PlayerPrefs.SetInt(EmberdeepPlayArea.TiltedKey,savedTilt);else PlayerPrefs.DeleteKey(EmberdeepPlayArea.TiltedKey);
-            FireRescueGame.PalmAimAssist=true;FireRescueGame.PalmAimRoots=true;FireRescueGame.PalmAimSheep=true;
             EmberdeepWaterHand.Reload();EmberdeepPlayArea.Reload();EmberdeepSession.NewExpedition();
         }
+        static SortedSet<int> Stages=>new SortedSet<int>{1,EmberdeepLevels.Count/2,EmberdeepLevels.Count-2,EmberdeepLevels.Count-1};
+        static IEnumerator Enter(int stage)
+        {
+            EmberdeepSession.NewExpedition();var run=EmberdeepSession.Run;
+            typeof(FireRun).GetProperty("Stage").SetValue(run,stage);Assert.IsTrue(run.StartStage(true));
+            yield return SceneManager.LoadSceneAsync(EmberdeepSession.FireScene);yield return null;yield return null;
+            var game=Object.FindFirstObjectByType<FireRescueGame>();Assert.NotNull(game);Assert.AreSame(run,game.Run);
+            game.SendMessage("OnApplicationFocus",true);
+            EmberdeepTestFlow.StartPrepared(run);game.Refresh();yield return null;yield return null;
+            Assert.AreEqual(FirePhase.Fighting,run.Phase);
+        }
+        static FireRescueGame Game=>Object.FindFirstObjectByType<FireRescueGame>();
 
-        public struct Tally {public int Shots,Wet,Hidden,HiddenWet,NoAim,Blocked,Ground,NoImpact,RingMismatch;}
-
-        [UnityTest] public IEnumerator AimingAnywhereOnAVisibleTreeWatersIt()
+        public struct Tally {public int Shots,NoAim,Hidden,HiddenWet,Visible,VisibleWet,Crossings,Mismatch,OnCabin;}
+        [UnityTest] public IEnumerator TheStreamWatersWhatItFliesThroughAndThePreviewIsTheSpray()
         {
             Directory.CreateDirectory(Folder);var log=new StringBuilder();var totals=new SortedDictionary<string,Tally>(System.StringComparer.Ordinal);
-            var stages=new SortedSet<int>{1,EmberdeepLevels.Count/2,EmberdeepLevels.Count-2,EmberdeepLevels.Count-1};
             foreach(bool tilted in new[]{false,true})
             {
                 PlayerPrefs.SetInt(EmberdeepPlayArea.TiltedKey,tilted?1:0);EmberdeepPlayArea.Reload();
-                foreach(int stage in stages)
+                foreach(int stage in Stages)
                 {
-                    EmberdeepSession.NewExpedition();var run=EmberdeepSession.Run;
-                    typeof(FireRun).GetProperty("Stage").SetValue(run,stage);Assert.IsTrue(run.StartStage(true));
-                    yield return SceneManager.LoadSceneAsync(EmberdeepSession.FireScene);yield return null;yield return null;
-                    var game=Object.FindFirstObjectByType<FireRescueGame>();Assert.NotNull(game);Assert.AreSame(run,game.Run);
-                    game.SendMessage("OnApplicationFocus",true);
-                    EmberdeepTestFlow.StartPrepared(run);game.Refresh();yield return null;yield return null;
-                    Assert.AreEqual(FirePhase.Fighting,run.Phase);
-                    log.AppendLine($"== {(tilted?"tilted":"flat")} stage {stage} ({run.StageName}): {run.FieldColumns}x{run.FieldRows}, {run.Trees.Length} trees, arena tilt {Vector3.Angle(game.Arena.up,Vector3.up):0} deg");
-                    // Before (FireRescueGame.PalmAimAssist off: the palm ray lands on the board plane) is logged; after is asserted.
-                    // Before = the game before the assist: no assist and none of the root fixes (PalmAimRoots, 2026-11-22 AIM).
-                    try{FireRescueGame.PalmAimAssist=false;FireRescueGame.PalmAimRoots=false;Measure(game,null,totals,(tilted?"tilted":"flat")+" before");}
-                    finally{FireRescueGame.PalmAimAssist=true;FireRescueGame.PalmAimRoots=true;}
-                    Measure(game,log,totals,tilted?"tilted":"flat");
+                    yield return Enter(stage);var game=Game;
+                    log.AppendLine($"== {(tilted?"tilted":"flat")} stage {stage} ({game.Run.StageName}): {game.Run.Trees.Length} trees");
+                    MeasureTrees(game,log,totals,tilted?"tilted":"flat");
                     game.ReturnToMenu();yield return Wait(.3f);
                 }
             }
-            var summary=new StringBuilder("== totals (visible points; hidden in brackets). before = FireRescueGame.PalmAimAssist off\n");
-            var failures=new StringBuilder();int shots=0,wet=0;
+            var summary=new StringBuilder("== tree aims (visible points; hidden in brackets). wet = the aimed tree takes the water; crossed = the stream flies through at least one tree\n");
+            var failures=new StringBuilder();int mismatches=0;
             foreach(var pair in totals)
             {
-                var t=pair.Value;int visible=t.Shots-t.Hidden,hit=t.Wet-t.HiddenWet;float share=visible>0?hit/(float)visible:1;
-                summary.AppendLine(string.Format(CultureInfo.InvariantCulture,"{0,-29} {1,3}/{2,3} wet ({3:P0})  no-aim {4}  blocked {5}  ground {6}  no-impact {7}  ring-mismatch {8}  [hidden {9}/{10} wet]",
-                    pair.Key,hit,visible,share,t.NoAim,t.Blocked,t.Ground,t.NoImpact,t.RingMismatch,t.HiddenWet,t.Hidden));
-                if(pair.Key.Contains("before"))continue;
-                shots+=visible;wet+=hit;
-                if(t.RingMismatch>0)failures.AppendLine(pair.Key+": crown rings differ from what ApplyWater waters");
-                // The headset complaint: roots (and trunks) must always count. Crowns: a crown aim's palm ray runs on past the
-                // crown, and on 2 of ~830 visible shots (2026-11-22) a more central pass through a tree behind wins; allowed.
-                bool lower=pair.Key.EndsWith("root") || pair.Key.EndsWith("trunk");
-                if(share<(lower?1:.95f))failures.AppendLine($"{pair.Key}: {hit}/{visible} wet");
-                var before=pair.Key.Replace("flat ","flat before ").Replace("tilted ","tilted before ");
-                if(totals.TryGetValue(before,out var b) && b.Shots-b.Hidden==visible && b.Wet-b.HiddenWet>hit)failures.AppendLine($"{pair.Key}: worse than before");
+                var t=pair.Value;mismatches+=t.Mismatch;
+                summary.AppendLine(string.Format(CultureInfo.InvariantCulture,"{0,-18} wet {1,3}/{2,3} ({3:P0})  [hidden {4}/{5}]  crossed {6,3}  no-aim {7}  on cabin/tower {8}  preview!=spray {9}",
+                    pair.Key,t.VisibleWet,t.Visible,t.Visible>0?t.VisibleWet/(float)t.Visible:1,t.HiddenWet,t.Hidden,t.Crossings,t.NoAim,t.OnCabin,t.Mismatch));
+                if(pair.Key.EndsWith(" root") && t.VisibleWet<RootShare*t.Visible)failures.AppendLine($"{pair.Key}: root aims water the tree {t.VisibleWet}/{t.Visible}");
             }
-            if(shots>0 && wet<.99f*shots)failures.AppendLine($"overall {wet}/{shots} wet");
+            if(mismatches>0)failures.AppendLine($"{mismatches} shots where the preview and the spray differ");
             log.Insert(0,summary+"\n");
             File.WriteAllText(Folder+"/report.txt",log.ToString());Debug.Log("[EmberdeepPalmAim]\n"+summary);
-            Assert.IsEmpty(failures.ToString(),"Aiming at a visible root, trunk or crown waters that tree, and the rings match ApplyWater:\n"+summary);
+            Assert.IsEmpty(failures.ToString(),"Ground stream:\n"+summary);
+        }
+        static void MeasureTrees(FireRescueGame game,StringBuilder log,IDictionary<string,Tally> totals,string board)
+        {
+            var arena=game.Arena;var run=game.Run;var eye=game.Player.ViewCamera.transform.position;
+            var profiles=Profiles(game);
+            var flat=Vector3.ProjectOnPlane(arena.forward,Vector3.up).normalized;var right=Vector3.Cross(Vector3.up,flat);
+            var reached=new List<int>();var sheep=new List<int>();var flownTrees=new List<int>();var flownSheep=new List<int>();var eyeLocal=arena.InverseTransformPoint(eye);
+            for(int pose=0;pose<Palms.Length;pose++)
+            {
+                var palm=eye+right*Palms[pose].x+Vector3.up*Palms[pose].y+flat*Palms[pose].z;var palmLocal=arena.InverseTransformPoint(palm);
+                for(int i=0;i<run.Trees.Length;i++)
+                {
+                    if(run.Trees[i].State==TreeState.Cleared)continue;
+                    var pr=profiles[i];var toward=new Vector3(palmLocal.x-pr.Base.x,0,palmLocal.z-pr.Base.z).normalized;
+                    for(int k=0;k<Kinds.Length;k++)
+                    {
+                        var local=pr.Base+k switch
+                        {
+                            0=>toward*pr.TrunkRadius*.8f+Vector3.up*.04f,
+                            1=>toward*Mathf.Min(.12f,pr.TrunkRadius)+Vector3.up*pr.CrownLow*.5f,
+                            2=>toward*pr.CrownRadius*.75f+Vector3.up*(pr.CrownLow+pr.Top)*.5f,
+                            _=>toward*pr.CrownRadius*.45f+Vector3.up*Mathf.Lerp(pr.CrownLow,pr.Top,.8f),
+                        };
+                        bool hidden=Hidden(profiles,i,eyeLocal,local);
+                        string key=$"{board} {Kinds[k]}";totals.TryGetValue(key,out var t);t.Shots++;
+                        bool aiming=game.PreviewPalmShot(Aim(palm,arena.TransformPoint(local)),reached,out var shot,sheep);
+                        if(!aiming){t.NoAim++;totals[key]=t;continue;}
+                        OnTheGround(run,arena.InverseTransformPoint(shot.Target),"the aim is a point on the board");
+                        bool wet=shot.Hit && reached.Contains(i);if(shot.Crossed>0)t.Crossings++;
+                        if(shot.Hit && shot.ImpactTarget>=run.Trees.Length && shot.ImpactTarget<run.SheepTarget(0))t.OnCabin++;
+                        if(hidden){t.Hidden++;if(wet)t.HiddenWet++;}
+                        else
+                        {
+                            t.Visible++;if(wet)t.VisibleWet++;
+                            else if(k==0)log.AppendLine(string.Format(CultureInfo.InvariantCulture,"  {0} palm, tree {1} root: lands {2} on target {3}, waters [{4}]",
+                                PalmNames[pose],i,shot.Hit?arena.InverseTransformPoint(shot.Impact).ToString("F2"):"nowhere",shot.ImpactTarget,string.Join(",",reached)));
+                        }
+                        bool landed=Fly(game,shot,flownTrees,flownSheep);
+                        if(landed!=shot.Hit || !Same(reached,flownTrees) || !Same(sheep,flownSheep))
+                        {
+                            t.Mismatch++;
+                            log.AppendLine($"  MISMATCH {PalmNames[pose]} palm, tree {i} {Kinds[k]}: preview {(shot.Hit?"lands":"none")} [{string.Join(",",reached)}] sheep [{string.Join(",",sheep)}], spray {(landed?"lands":"none")} [{string.Join(",",flownTrees)}] sheep [{string.Join(",",flownSheep)}]");
+                        }
+                        totals[key]=t;
+                    }
+                }
+            }
         }
 
-        // Playtest 2026-11-22 (workstream AIM, "roots count"): the owner and a playtester spray the root first and it did not
-        // count, though the sweep above scores roots 100%: its root aim sits on the trunk (.8 trunk radius, 4 cm up), its
-        // trees are as the level starts (none saved), and a hit anywhere on the tree's water sphere counts. Here, from the
-        // same three seated palms, the palm points at the root, the board in front of the trunk (.25 and .45 out, toward the
-        // palm), the board .35 to its side, and mid-trunk:
-        //  - "fresh": the level's start states;
-        //  - "saved": every other tree saved, this one burning (mid-level: a saved tree in front took the snap).
-        // Wet: the predicted splash waters the tree (FireRun.WaterReaches with the live rule). Low: it lands under .45 above
-        // the tree's ground (on the lower trunk or the board, where a root aim points). Before = FireRescueGame.PalmAimRoots
-        // off (the assist as shipped in cs:345). Writes Logs/EmberdeepPalmAim/roots-report.txt.
-        static readonly string[] RootKinds={"root","ground .25","ground .45","ground side","trunk"};
-        public struct RootTally {public int Shots,Wet,Hidden,HiddenWet,Low,NoAim,SavedHit;public float Height;}
-        [UnityTest] public IEnumerator RootAimsCountAndSavedTreesDoNotTakeThem()
+        public struct SheepTally {public int Shots,Hidden,HiddenWet,Visible,VisibleWet,NoAim,Crossed,Mismatch;}
+        // A burning sheep at each gap behind a front-row tree (straight behind it and .35 to either side) and at each of the
+        // level's homes behind the back row. The palm points at the ground at its feet (toward the palm), at its body and at
+        // its flames; the ray goes on to the board. A shot counts when the stream puts it out (flies through it, or splashes
+        // within FireRun.WaterReachesSheep). Writes Logs/EmberdeepPalmAim/sheep-report.txt.
+        [UnityTest] public IEnumerator BurningSheepGoOutWhenTheStreamLandsAtTheirFeetOrFliesThroughThem()
         {
-            Directory.CreateDirectory(Folder);var log=new StringBuilder();var totals=new SortedDictionary<string,RootTally>(System.StringComparer.Ordinal);
-            var stages=new SortedSet<int>{1,EmberdeepLevels.Count/2,EmberdeepLevels.Count-2,EmberdeepLevels.Count-1};
+            Directory.CreateDirectory(Folder);var log=new StringBuilder();var totals=new SortedDictionary<string,SheepTally>(System.StringComparer.Ordinal);
             foreach(bool tilted in new[]{false,true})
             {
                 PlayerPrefs.SetInt(EmberdeepPlayArea.TiltedKey,tilted?1:0);EmberdeepPlayArea.Reload();
-                foreach(int stage in stages)
+                foreach(int stage in Stages)
                 {
-                    EmberdeepSession.NewExpedition();var run=EmberdeepSession.Run;
-                    typeof(FireRun).GetProperty("Stage").SetValue(run,stage);Assert.IsTrue(run.StartStage(true));
-                    yield return SceneManager.LoadSceneAsync(EmberdeepSession.FireScene);yield return null;yield return null;
-                    var game=Object.FindFirstObjectByType<FireRescueGame>();Assert.NotNull(game);Assert.AreSame(run,game.Run);
-                    game.SendMessage("OnApplicationFocus",true);
-                    EmberdeepTestFlow.StartPrepared(run);game.Refresh();yield return null;yield return null;
-                    Assert.AreEqual(FirePhase.Fighting,run.Phase);
-                    string board=tilted?"tilted":"flat";
-                    log.AppendLine($"== {board} stage {stage} ({run.StageName}): {run.Trees.Length} trees");
-                    foreach(bool saved in new[]{false,true})
-                    {
-                        string scene=saved?" saved":" fresh";
-                        try{FireRescueGame.PalmAimRoots=false;MeasureRoots(game,null,totals,board+" before"+scene,saved);}
-                        finally{FireRescueGame.PalmAimRoots=true;}
-                        MeasureRoots(game,log,totals,board+scene,saved);
-                    }
+                    yield return Enter(stage);var game=Game;Assert.Greater(game.Run.Animals.Length,0);
+                    log.AppendLine($"== {(tilted?"tilted":"flat")} stage {stage} ({game.Run.StageName}): {game.Run.Trees.Length} trees, {game.Run.Animals.Length} sheep");
+                    MeasureSheep(game,log,totals,tilted?"tilted":"flat");
                     game.ReturnToMenu();yield return Wait(.3f);
                 }
             }
-            var summary=new StringBuilder("== root aims (visible points; hidden in brackets). wet = waters the aimed tree, low = lands under .45 above its ground. before = FireRescueGame.PalmAimRoots off\n");
-            var failures=new StringBuilder();int mustShots=0,mustWet=0;
+            var summary=new StringBuilder("== burning sheep (visible points; hidden in brackets). wet = put out\n");var failures=new StringBuilder();
             foreach(var pair in totals)
             {
-                var t=pair.Value;int visible=t.Shots-t.Hidden,hit=t.Wet-t.HiddenWet;float share=visible>0?hit/(float)visible:1;
-                float height=t.Wet>0?t.Height/t.Wet:0;
-                summary.AppendLine(string.Format(CultureInfo.InvariantCulture,"{0,-36} {1,3}/{2,3} wet ({3:P0})  low {4,3} ({5:P0})  mean height {6:F2}  no-aim {7}  on a saved tree {8}  [hidden {9}/{10} wet]",
-                    pair.Key,hit,visible,share,t.Low,t.Wet>0?t.Low/(float)t.Wet:0,height,t.NoAim,t.SavedHit,t.HiddenWet,t.Hidden));
-                if(pair.Key.Contains(" before "))continue;
-                // Roots, the board right in front of the trunk and mid-trunk count; the board .45 out and to the side is also
-                // the next tree's root disc on some boards, so it is reported, and must not get worse. 2026-11-22 20:25: on the
-                // tilted board one "reach" shot per kind (stage 1, tree 5: its palm ray passes dead centre through tree 4 first)
-                // misses with or without the AIM fixes (the before pass shows it too), hence 94% per key and 99% overall.
-                bool must=pair.Key.EndsWith(" root") || pair.Key.EndsWith(" ground .25") || pair.Key.EndsWith(" trunk");
-                if(must){mustShots+=visible;mustWet+=hit;if(share<.94f)failures.AppendLine($"{pair.Key}: {hit}/{visible} wet");}
-                // "The whole-tree snap": a root aim lands at the root (on the board or the lower trunk), not at crown height.
-                if(pair.Key.EndsWith(" root") && t.Wet>0 && height>=.45f)failures.AppendLine($"{pair.Key}: lands {height:F2} up");
-                var before=pair.Key.Replace("flat ","flat before ").Replace("tilted ","tilted before ");
-                if(totals.TryGetValue(before,out var b) && b.Shots-b.Hidden==visible && b.Wet-b.HiddenWet>hit)failures.AppendLine($"{pair.Key}: worse than before ({b.Wet-b.HiddenWet})");
-                // Saved trees hide nothing: points behind them count too.
-                if(pair.Key.Contains(" saved ") && must && t.HiddenWet<t.Hidden)failures.AppendLine($"{pair.Key}: hidden behind saved trees {t.HiddenWet}/{t.Hidden} wet");
+                var t=pair.Value;
+                summary.AppendLine(string.Format(CultureInfo.InvariantCulture,"{0,-18} wet {1,3}/{2,3} ({3:P0})  [hidden {4}/{5}]  through it {6,3}  no-aim {7}  preview!=spray {8}",
+                    pair.Key,t.VisibleWet,t.Visible,t.Visible>0?t.VisibleWet/(float)t.Visible:1,t.HiddenWet,t.Hidden,t.Crossed,t.NoAim,t.Mismatch));
+                if(pair.Key.EndsWith(" feet") && t.VisibleWet<FeetShare*t.Visible)failures.AppendLine($"{pair.Key}: feet aims put it out {t.VisibleWet}/{t.Visible}");
+                if(t.Mismatch>0)failures.AppendLine($"{pair.Key}: {t.Mismatch} preview/spray mismatches");
             }
-            if(mustShots>0 && mustWet<.99f*mustShots)failures.AppendLine($"root, ground .25 and trunk overall {mustWet}/{mustShots} wet");
             log.Insert(0,summary+"\n");
-            File.WriteAllText(Folder+"/roots-report.txt",log.ToString());Debug.Log("[EmberdeepPalmAim roots]\n"+summary);
-            Assert.IsEmpty(failures.ToString(),"Root aims water the aimed tree, saved trees in front do not take them:\n"+summary);
+            File.WriteAllText(Folder+"/sheep-report.txt",log.ToString());Debug.Log("[EmberdeepPalmAim sheep]\n"+summary);
+            Assert.IsEmpty(failures.ToString(),"Burning sheep:\n"+summary);
         }
-        static void MeasureRoots(FireRescueGame game,StringBuilder log,IDictionary<string,RootTally> totals,string board,bool savedFront)
+        static void MeasureSheep(FireRescueGame game,StringBuilder log,IDictionary<string,SheepTally> totals,string board)
         {
             var arena=game.Arena;var run=game.Run;var eye=game.Player.ViewCamera.transform.position;
-            var forest=arena.Find("Incident forest");Assert.NotNull(forest,"tree views");
-            var profiles=new Profile[run.Trees.Length];
-            for(int i=0;i<profiles.Length;i++)profiles[i]=Visual(arena,forest.Find("Tree "+i));
+            var profiles=Profiles(game);
             var flat=Vector3.ProjectOnPlane(arena.forward,Vector3.up).normalized;var right=Vector3.Cross(Vector3.up,flat);
-            var reached=new List<int>();var eyeLocal=arena.InverseTransformPoint(eye);
-            var states=new (TreeState State,float Heat)[run.Trees.Length];
-            for(int j=0;j<states.Length;j++)states[j]=(run.Trees[j].State,run.Trees[j].Heat);
+            var eyeLocal=arena.InverseTransformPoint(eye);var reached=new List<int>();var sheepReached=new List<int>();var flownTrees=new List<int>();var flownSheep=new List<int>();var passed=new List<int>();
+            float front=float.MaxValue;foreach(var tr in run.Trees)if(tr.State!=TreeState.Cleared)front=Mathf.Min(front,tr.Position.z);
+            var spots=new List<(string Name,Vector3 At)>();
+            for(int i=0;i<run.Trees.Length;i++)
+            {
+                if(run.Trees[i].State==TreeState.Cleared || run.Trees[i].Position.z>front+.5f)continue;
+                foreach(float dx in new[]{-.35f,0,.35f})spots.Add(("gap",run.OnSheepGround(new Vector3(run.Trees[i].Position.x+dx,0,run.Trees[i].Position.z+.62f))));
+            }
+            // Sheep stand on their tile's ground (heights, 2026-12-05), as FireRun puts them.
+            foreach(var a in run.Animals)spots.Add(("home",run.OnSheepGround(new Vector3(a.Home.x,0,a.Home.z))));
+            var saved=new (Vector3 Position,bool OnFire,AnimalState State,int HeldBy)[run.Animals.Length];
+            for(int j=0;j<saved.Length;j++){var a=run.Animals[j];saved[j]=(a.Position,a.OnFire,a.State,a.HeldBy);a.OnFire=false;a.Position=a.Home;}
+            var sheep=run.Animals[0];
             try
             {
-                for(int i=0;i<run.Trees.Length;i++)
+                foreach(var spot in spots)
                 {
-                    if(states[i].State==TreeState.Cleared || states[i].State==TreeState.Burnt)continue;
-                    if(savedFront)
-                    {
-                        for(int j=0;j<run.Trees.Length;j++)if(states[j].State!=TreeState.Cleared && states[j].State!=TreeState.Burnt)
-                        {run.Trees[j].State=j==i?TreeState.Burning:TreeState.Saved;run.Trees[j].Heat=j==i?Mathf.Max(50,states[j].Heat):0;}
-                    }
-                    var pr=profiles[i];
+                    sheep.Position=spot.At;sheep.OnFire=true;sheep.State=AnimalState.Waiting;sheep.HeldBy=-1;
                     for(int pose=0;pose<Palms.Length;pose++)
                     {
                         var palm=eye+right*Palms[pose].x+Vector3.up*Palms[pose].y+flat*Palms[pose].z;var palmLocal=arena.InverseTransformPoint(palm);
-                        var toward=new Vector3(palmLocal.x-pr.Base.x,0,palmLocal.z-pr.Base.z).normalized;var side=Vector3.Cross(Vector3.up,toward);
-                        for(int k=0;k<RootKinds.Length;k++)
+                        var toward=new Vector3(palmLocal.x-spot.At.x,0,palmLocal.z-spot.At.z).normalized;
+                        var feet=spot.At+toward*.2f;feet.y=run.GroundAt(feet.x,feet.z); // the tile top in front of it
+                        var aims=new[]{feet,spot.At+toward*.15f+Vector3.up*.35f,spot.At+Vector3.up*.85f};
+                        for(int k=0;k<aims.Length;k++)
                         {
-                            var local=pr.Base+k switch
-                            {
-                                0=>toward*pr.TrunkRadius*.8f+Vector3.up*.04f,
-                                1=>toward*.25f+Vector3.up*.01f,
-                                2=>toward*.45f+Vector3.up*.01f,
-                                3=>side*.35f+toward*.1f+Vector3.up*.01f,
-                                _=>toward*Mathf.Min(.12f,pr.TrunkRadius)+Vector3.up*pr.CrownLow*.5f,
-                            };
-                            bool hidden=Hidden(profiles,i,eyeLocal,local);
-                            bool aiming=game.PreviewPalmShot(Aim(palm,arena.TransformPoint(local)),reached,out var shot);
-                            bool wet=aiming && shot.Hit && reached.Contains(i);
-                            string key=$"{board} {PalmNames[pose]} {RootKinds[k]}";totals.TryGetValue(key,out var t);t.Shots++;
+                            string key=$"{board} {SheepKinds[k]}";totals.TryGetValue(key,out var t);t.Shots++;
+                            bool hidden=Hidden(profiles,-1,eyeLocal,aims[k]);
+                            bool aiming=game.PreviewPalmShot(Aim(palm,arena.TransformPoint(aims[k])),reached,out var shot,sheepReached);
+                            if(!aiming){t.NoAim++;totals[key]=t;continue;}
+                            bool wet=sheepReached.Contains(0);
+                            // A cabin or tower in the line of fire stops the water (solid), as a tree hides it: on raised tiles
+                            // (heights, 2026-12-05) a cabin can stand between the palm and a sheep's feet behind it.
+                            if(!wet && shot.Hit && shot.ImpactTarget>=run.Trees.Length && shot.ImpactTarget<run.SheepTarget(0))hidden=true;
                             if(hidden){t.Hidden++;if(wet)t.HiddenWet++;}
-                            float height=shot.Hit?arena.InverseTransformPoint(shot.Impact).y-pr.Base.y:float.NaN;
-                            if(wet){t.Wet++;t.Height+=height;if(height<.45f)t.Low++;}
-                            if(!aiming)t.NoAim++;
-                            bool onSaved=aiming && shot.Hit && shot.ImpactTarget>=0 && shot.ImpactTarget<run.Trees.Length && run.Trees[shot.ImpactTarget].State==TreeState.Saved;
-                            if(onSaved)t.SavedHit++;
-                            totals[key]=t;
-                            if(!wet && !hidden && log!=null)
+                            else
                             {
-                                var picks=new StringBuilder();
-                                foreach(var c in game.PalmAim.Candidates)picks.Append(string.Format(CultureInfo.InvariantCulture," {0}:{1:F2}@{2:F1}{3}",c.Tree,c.Miss,c.Enter,c.Hidden?"h":""));
-                                log.AppendLine(string.Format(CultureInfo.InvariantCulture,"  {0} palm, tree {1} ({2:F2},{3:F2}) {4}: {5} impact target {6} height {7:F2} [assist {8}] {{{9} }}",PalmNames[pose],i,pr.Base.x,pr.Base.z,
-                                    RootKinds[k],!aiming?"no aim":!shot.Hit?"no impact":"dry",shot.ImpactTarget,height,shot.AssistTree,picks));
+                                t.Visible++;if(wet)t.VisibleWet++;
+                                else if(k==0)log.AppendLine(string.Format(CultureInfo.InvariantCulture,"  {0} palm, {1} ({2:F2},{3:F2}) feet: lands {4} on target {5}",
+                                    PalmNames[pose],spot.Name,spot.At.x,spot.At.z,shot.Hit?arena.InverseTransformPoint(shot.Impact).ToString("F2"):"nowhere",shot.ImpactTarget));
                             }
+                            bool landed=Fly(game,shot,flownTrees,flownSheep,passed);
+                            if(passed.Contains(run.SheepTarget(0)))t.Crossed++;
+                            if(landed!=shot.Hit || !Same(reached,flownTrees) || !Same(sheepReached,flownSheep))
+                            {
+                                t.Mismatch++;
+                                log.AppendLine($"  MISMATCH {PalmNames[pose]} palm, {spot.Name} {SheepKinds[k]}: preview [{string.Join(",",reached)}] sheep [{string.Join(",",sheepReached)}], spray [{string.Join(",",flownTrees)}] sheep [{string.Join(",",flownSheep)}]");
+                            }
+                            totals[key]=t;
                         }
                     }
-                    if(savedFront)for(int j=0;j<states.Length;j++)(run.Trees[j].State,run.Trees[j].Heat)=states[j];
                 }
             }
-            finally{for(int j=0;j<states.Length;j++)(run.Trees[j].State,run.Trees[j].Heat)=states[j];}
+            finally{for(int j=0;j<saved.Length;j++){var a=run.Animals[j];(a.Position,a.OnFire,a.State,a.HeldBy)=saved[j];}}
         }
+
+        // EmberdeepPalmAim.Typical stands in for the measured crowns where there is no view (the level bot): it must stay
+        // near the art. Logs the mean over every tree view of the six levels.
+        [UnityTest] public IEnumerator TreeShapesMatchTheTypicalCrown()
+        {
+            float low=0,top=0,radius=0;int n=0;var sb=new StringBuilder();
+            for(int stage=0;stage<EmberdeepLevels.Count;stage++)
+            {
+                yield return Enter(stage);var game=Game;var shapes=game.PalmAim;
+                for(int i=0;i<shapes.Count;i++){var v=shapes[i];if(!v.Measured)continue;low+=v.CrownLow;top+=v.Top;radius+=v.CrownRadius;n++;
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture,"stage {0} tree {1}: crown {2:F2}-{3:F2} r {4:F2}",stage,i,v.CrownLow,v.Top,v.CrownRadius));}
+                game.ReturnToMenu();yield return Wait(.3f);
+            }
+            Assert.Greater(n,0);low/=n;top/=n;radius/=n;
+            var typical=EmberdeepPalmAim.Typical;
+            string line=string.Format(CultureInfo.InvariantCulture,"mean of {0} views: crown {1:F2}-{2:F2} r {3:F2}; Typical {4:F2}-{5:F2} r {6:F2}",n,low,top,radius,typical.CrownLow,typical.Top,typical.CrownRadius);
+            Directory.CreateDirectory(Folder);File.WriteAllText(Folder+"/tree-shapes.txt",line+"\n"+sb);Debug.Log("[EmberdeepPalmAim shapes] "+line);
+            // Top within .2, radius within .1: since the tree looks and cs:457's painted levels, the sight, cabin and token rules
+            // cut more crowns (mean 2.20 x .74 against Typical's 2.35 x .82); the bot flies real crowns now, Typical only backs
+            // BotTypicalCrowns and Off.
+            Assert.AreEqual(low,typical.CrownLow,.12f,line);Assert.AreEqual(top,typical.Top,.2f,line);Assert.AreEqual(radius,typical.CrownRadius,.1f,line);
+        }
+
+        // Item 5: the aim draws only the arc and the landing marker, plus (round 2, item 18) a ground mark on the tile under
+        // each tree and burning sheep the shot waters. Desktop pointer at every burning tree's crown and root and at a burning
+        // sheep: every vertex of the aim mesh lies on the arc's ribbon, flat round the landing point or flat in a ground mark;
+        // none rings a crown or a sheep, and the marks are exactly the shot's list.
+        [UnityTest] public IEnumerator NoAimRingIsEverDrawn()
+        {
+            var mouse=InputSystem.AddDevice<Mouse>();
+            var background=InputSystem.settings.backgroundBehavior;var editor=InputSystem.settings.editorInputBehaviorInPlayMode;
+            InputSystem.settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            try
+            {
+                yield return Enter(EmberdeepLevels.Count-1);var game=Game;var run=game.Run;var arena=game.Arena;var camera=game.Player.ViewCamera;
+                for(int i=0;i<run.Trees.Length;i+=3)if(run.Trees[i].State==TreeState.Safe){run.Trees[i].State=TreeState.Burning;run.Trees[i].Heat=80;}
+                var a=run.Animals[0];a.OnFire=true;a.State=AnimalState.Waiting;a.Health=1;
+                var points=new List<Vector3>();
+                for(int i=0;i<run.Trees.Length;i++)if(run.Trees[i].State==TreeState.Burning)
+                {points.Add(run.Trees[i].Position+Vector3.up*.6f);points.Add(run.Trees[i].Position-Vector3.up*FireRun.TrunkColumn);}
+                points.Add(a.Position+Vector3.up*.3f);
+                int checkedAims=0,marked=0;
+                foreach(var p in points)
+                {
+                    var screen=camera.WorldToScreenPoint(arena.TransformPoint(p));if(screen.z<=0)continue;
+                    for(int f=0;f<3;f++){InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(screen.x,screen.y)});yield return null;}
+                    var vfx=game.AimVfx;if(!vfx.GetComponent<Renderer>().enabled)continue;
+                    OnTheGround(game.Run,arena.InverseTransformPoint(game.LastPalmShot.Target),"the desktop aim is a point on the board too");
+                    Assert.True(vfx.LastHasImpact,$"no landing for the aim at {p} (board), target {arena.InverseTransformPoint(game.LastPalmShot.Target)}, screen {screen} of {Screen.width}x{Screen.height}, eye {arena.InverseTransformPoint(camera.transform.position)}, range {run.MagicRange}");
+                    Assert.That(Unexplained(vfx,arena),Is.Zero,"aim geometry beyond the arc, the landing and the ground marks (an aim ring)");
+                    marked+=MarksMatchTheShot(game);
+                    checkedAims++;
+                }
+                Assert.GreaterOrEqual(checkedAims,points.Count/2,"most aims drew");
+                Assert.Greater(marked,0,"some shots marked what they water");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);InputSystem.settings.backgroundBehavior=background;InputSystem.settings.editorInputBehaviorInPlayMode=editor;
+            }
+        }
+        // Round 2 (item 18): the aim's ground marks are exactly the shot's list (SolvePalmShot: the trees and burning sheep it
+        // waters), one per tile, each flat on its tile's top (never at crown height), and each watered trunk / sheep stands
+        // inside its mark's tile. Returns the number of marks.
+        public static int MarksMatchTheShot(FireRescueGame game)
+        {
+            var run=game.Run;var arena=game.Arena;var vfx=game.AimVfx;var board=run.Board;
+            var tiles=new HashSet<int>();var free=new List<Vector3>();
+            foreach(int i in game.AimTrees){var p=run.Trees[i].Position;int t=board.TileAt(p.x,p.z);if(t<0)free.Add(p);else tiles.Add(t);}
+            foreach(int i in game.AimSheep){var p=run.Animals[i].Position;int t=board.TileAt(p.x,p.z);if(t<0)free.Add(p);else tiles.Add(t);}
+            Assert.AreEqual(tiles.Count+free.Count,vfx.LastMarkCount,"one ground mark per watered tile");
+            foreach(var m in vfx.LastMarks)
+            {
+                var c=arena.InverseTransformPoint(m.Center);int t=board.TileAt(c.x,c.z);
+                Assert.True(t>=0 && tiles.Contains(t) || free.Exists(f=>new Vector2(f.x-c.x,f.z-c.z).magnitude<.01f),$"a mark at {c} marks nothing the shot waters");
+                if(t>=0)
+                {
+                    var tile=board.Tiles[t];
+                    Assert.AreEqual(tile.Lift+EmberdeepHexTileView.TopOf(tile.Kind,tile.Border),c.y,.002f,"the mark lies on its tile's top");
+                    Assert.AreEqual(0,new Vector2(tile.Position.x-c.x,tile.Position.z-c.z).magnitude,.002f,"centred on its tile");
+                }
+                Assert.Less(c.y,EmberdeepPalmAim.Typical.CrownLow*.5f,"a ground mark, not a crown ring");
+            }
+            return vfx.LastMarkCount;
+        }
+        // Aim-mesh vertices that are neither on the arc's ribbon (+ its motes), nor flat round the landing point, nor flat
+        // inside one of the ground marks.
+        public static int Unexplained(EmberdeepPalmAimVfx vfx,Transform arena)
+        {
+            var mesh=vfx.AimMesh;var toWorld=vfx.transform.localToWorldMatrix;var arc=vfx.LastArc;
+            float ribbon=EmberdeepWaterTuning.ArcWidth*1.25f+.0075f;
+            float landing=EmberdeepWaterTuning.ImpactMarkerRadius*1.15f*2.5f+.0014f+.002f;
+            int bad=0;
+            foreach(var local in mesh.vertices)
+            {
+                var v=toWorld.MultiplyPoint3x4(local);
+                var off=v-vfx.LastImpact;
+                if(vfx.LastHasImpact && off.magnitude<=landing)continue;
+                bool onMark=false;
+                foreach(var m in vfx.LastMarks)
+                {
+                    var d=v-m.Center;float lift=Vector3.Dot(d,arena.up);
+                    if(lift>=-.0005f && lift<=EmberdeepPalmAimVfx.MarkLift+.0005f && Vector3.ProjectOnPlane(d,arena.up).magnitude<=m.Right.magnitude+.0005f){onMark=true;break;}
+                }
+                if(onMark)continue;
+                float near=float.MaxValue;
+                for(int i=0;i+1<arc.Count;i++){var s=arc[i+1]-arc[i];float u=s.sqrMagnitude>1e-12f?Mathf.Clamp01(Vector3.Dot(v-arc[i],s)/s.sqrMagnitude):0;near=Mathf.Min(near,Vector3.Distance(v,arc[i]+s*u));}
+                if(near<=ribbon)continue;
+                bad++;
+            }
+            return bad;
+        }
+
+        // Item 3: a burning sheep carries the trees' flame pin, in the same mesh; its bar is its Health and it runs with it.
+        [UnityTest] public IEnumerator ABurningSheepShowsAPinWhoseBarFallsWithHealth()
+        {
+            yield return Enter(1);var game=Game;var run=game.Run;var readout=game.TreeReadout;Assert.NotNull(readout);
+            var keep=-1;for(int i=0;i<run.Trees.Length;i++)if(run.Trees[i].State==TreeState.Burning){if(keep<0)keep=i;else{run.Trees[i].State=TreeState.Safe;run.Trees[i].Heat=0;}}
+            Assert.GreaterOrEqual(keep,0,"one tree burns (the fight stays on)");
+            var a=run.Animals[0];a.OnFire=true;a.State=AnimalState.Waiting;a.HeldBy=-1;a.Health=.9f;
+            yield return null;yield return null;
+            Assert.AreEqual(1,readout.SheepPins,"one pin over the burning sheep");Assert.AreEqual(run.Burning,readout.Markers,"the trees keep theirs");
+            Assert.AreEqual(a.Health,readout.SheepBarOf(0),.002f,"its bar is its health");
+            Assert.AreEqual(1,readout.GetComponentsInChildren<MeshRenderer>().Length,"one mesh, one draw");
+            float before=a.Health;a.Health=.4f;yield return null;
+            Assert.AreEqual(a.Health,readout.SheepBarOf(0),.002f);Assert.Less(readout.SheepBarOf(0),before,"the bar falls with Health");
+            // It runs with the sheep: only the sheep's pin left, the mesh stands over it.
+            run.Trees[keep].Heat=100;var filter=readout.GetComponentInChildren<MeshFilter>();
+            readout.SetTop(keep,-1000); // tree pin far below the board: the bounds above the sheep are its own pin
+            // Tree looks (2026-12-06): the forecast ring over the next tree to catch, sized by that tree's own crown, can pass
+            // through the column over the sheep's home (WELL HOLLOW: tree 6's ring, 2 units up). No tree is left to catch, so
+            // only the sheep's pin stands there.
+            for(int i=0;i<run.Trees.Length;i++)if(i!=keep && run.Trees[i].State==TreeState.Safe)run.Trees[i].State=TreeState.Saved;
+            run.InvalidateForecast();yield return null;yield return null;
+            Assert.Zero(readout.Rings,"no forecast ring near the sheep");
+            var up=game.Arena.up;var view=game.Player.ViewCamera.transform;
+            foreach(var dx in new[]{0f,.3f})
+            {
+                a.Position=new Vector3(a.Home.x+dx,0,a.Home.z);yield return null;
+                var at=game.Arena.TransformPoint(a.Position);var pin=Vector3.zero;int n=0;
+                var foot=new List<Vector3>();
+                foreach(var local in filter.sharedMesh.vertices)
+                {
+                    var off=filter.transform.TransformPoint(local)-at;
+                    if(Vector3.ProjectOnPlane(off,up).magnitude<.045f && Vector3.Dot(off,up)>EmberdeepPalmAim.SheepTop*game.Arena.lossyScale.y){pin+=off;n++;foot.Add(off);}
+                }
+                Assert.GreaterOrEqual(n,40,"the pin (bar + flame) stands over the sheep, above its flames");
+                // The pin faces the camera, so it rises along the view's up, which leans off the board's up by the view's
+                // pitch (and the board's tilt): its vertices' mean drifts toward the eye in the board's plane (~1.3 cm flat,
+                // ~1.9 cm tilted). Centred = across the view, and its foot (the bar's bottom edge, its two lowest vertices)
+                // right over the sheep.
+                var across=Vector3.ProjectOnPlane(view.right,up).normalized;
+                Assert.Less(Mathf.Abs(Vector3.Dot(pin/n,across)),.01f,"centred on it across the view, wherever it runs");
+                foot.Sort((p,q)=>Vector3.Dot(p,up).CompareTo(Vector3.Dot(q,up)));
+                Assert.Less(Vector3.ProjectOnPlane((foot[0]+foot[1])*.5f,up).magnitude,.005f,"its foot stands over it, wherever it runs");
+            }
+            a.OnFire=false;yield return null;
+            Assert.Zero(readout.SheepPins,"out: no pin");Assert.AreEqual(-1,readout.SheepBarOf(0));
+            a.OnFire=true;a.Health=.001f;float until=Time.realtimeSinceStartup+1.5f;
+            while(a.State!=AnimalState.Lost && Time.realtimeSinceStartup<until){run.Tick(.05f,false);yield return null;}
+            Assert.AreEqual(AnimalState.Lost,a.State,"Health 0: lost");yield return null;
+            Assert.Zero(readout.SheepPins,"a lost sheep has no pin");
+        }
+
+        // A real jet packet along the shot (the game's water targets and bodies), applied as FireRescueGame.OnWaterImpact
+        // hands water to FireRun: the trees and burning sheep it would water, sorted. False: it never lands.
+        // passed (optional): every water target the packet flew through, in order.
+        // On the board's ground (heights, 2026-12-05): never above the tile top there, and no deeper than the step a ray can
+        // meet on a raised tile's side.
+        static void OnTheGround(FireRun run,Vector3 local,string what)
+        {
+            float ground=run.GroundAt(local.x,local.z);
+            Assert.LessOrEqual(local.y,ground+.002f,what+" (not over the tile)");
+            Assert.GreaterOrEqual(local.y,ground-EmberdeepHexBoard.Step*2-EmberdeepHexBoard.BackRise,what+" (not under the tile)");
+        }
+        static bool Fly(FireRescueGame game,FireRescueGame.PalmShot shot,List<int> trees,List<int> sheep,List<int> passed=null)
+        {
+            trees.Clear();sheep.Clear();passed?.Clear();var run=game.Run;var arena=game.Arena;int sheepBase=run.SheepTarget(0);bool landed=false;
+            var jet=new WaterJet{Bodies=game.WaterBodies,Ground=run.Board};var targets=game.WaterTargets;
+            void On(WaterJet.Impact h)
+            {
+                if(h.Passing)
+                {
+                    passed?.Add(h.Tree);
+                    if(h.Tree<run.Trees.Length){if(Waterable(run.Trees[h.Tree]))trees.Add(h.Tree);}
+                    else if(h.Tree>=sheepBase && h.Tree-sheepBase<run.Animals.Length && FireRun.CanDouseSheep(run.Animals[h.Tree-sheepBase]))sheep.Add(h.Tree-sheepBase);
+                    return;
+                }
+                landed=true;
+                if(h.Tree>=run.Trees.Length && h.Tree<sheepBase)return; // a cabin or a tower takes it alone
+                var local=arena.InverseTransformPoint(h.Point);
+                for(int i=0;i<run.Trees.Length;i++)if(!h.Watered.Has(i) && Waterable(run.Trees[i]) && FireRun.WaterReaches(run.Trees[i],local,run.MagicRadius,true))trees.Add(i);
+                for(int i=0;i<run.Animals.Length;i++)if(!h.Watered.Has(sheepBase+i) && FireRun.CanDouseSheep(run.Animals[i]) && FireRun.WaterReachesSheep(run.Animals[i],local,run.MagicRadius))sheep.Add(i);
+            }
+            jet.Emit(1/160f,shot.Origin,shot.Velocity,1,run.MagicRange,arena,targets,On,run.MagicRadius,3,0,FireDelivery.Foam,true);
+            for(int f=0;f<200 && jet.Count>0;f++)jet.Step(1/72f,shot.Origin,shot.Velocity,0,run.MagicRange,arena,targets,On,run.MagicRadius,3,0,FireDelivery.Foam,true);
+            trees.Sort();sheep.Sort();return landed;
+        }
+        static bool Waterable(FireRun.Tree tree)=>tree.State!=TreeState.Burnt && tree.State!=TreeState.Cleared;
+        static bool Same(List<int> a,List<int> b){if(a.Count!=b.Count)return false;for(int i=0;i<a.Count;i++)if(a[i]!=b[i])return false;return true;}
 
         // Arena-local visual profile of one tree view: crown = the widest renderer (as EmberdeepTreeReadout).
         public struct Profile {public Vector3 Base;public float CrownLow,Top,CrownRadius,TrunkRadius;}
+        static Profile[] Profiles(FireRescueGame game)
+        {
+            var forest=game.Arena.Find("Incident forest");Assert.NotNull(forest,"tree views");
+            var profiles=new Profile[game.Run.Trees.Length];
+            for(int i=0;i<profiles.Length;i++)profiles[i]=Visual(game.Arena,forest.Find("Tree "+i));
+            return profiles;
+        }
         public static Profile Visual(Transform arena,Transform tree)
         {
             var p=new Profile{Base=arena.InverseTransformPoint(tree.position),CrownLow=.4f,Top=2,CrownRadius=.6f,TrunkRadius=.2f};
@@ -242,252 +463,10 @@ namespace FireRescue.Tests
             }
             return p;
         }
-        static void Measure(FireRescueGame game,StringBuilder log,IDictionary<string,Tally> totals,string board)
-        {
-            var arena=game.Arena;var run=game.Run;var eye=game.Player.ViewCamera.transform.position;
-            var forest=arena.Find("Incident forest");Assert.NotNull(forest,"tree views");
-            var profiles=new Profile[run.Trees.Length];
-            for(int i=0;i<profiles.Length;i++)profiles[i]=Visual(arena,forest.Find("Tree "+i));
-            var flat=Vector3.ProjectOnPlane(arena.forward,Vector3.up).normalized;var right=Vector3.Cross(Vector3.up,flat);
-            var reached=new List<int>();var eyeLocal=arena.InverseTransformPoint(eye);
-            for(int pose=0;pose<Palms.Length;pose++)
-            {
-                var palm=eye+right*Palms[pose].x+Vector3.up*Palms[pose].y+flat*Palms[pose].z;var palmLocal=arena.InverseTransformPoint(palm);
-                for(int i=0;i<run.Trees.Length;i++)
-                {
-                    if(run.Trees[i].State==TreeState.Cleared)continue;
-                    var pr=profiles[i];var toward=new Vector3(palmLocal.x-pr.Base.x,0,palmLocal.z-pr.Base.z).normalized;
-                    for(int k=0;k<Kinds.Length;k++)
-                    {
-                        var local=pr.Base+k switch
-                        {
-                            0=>toward*pr.TrunkRadius*.8f+Vector3.up*.04f,
-                            1=>toward*Mathf.Min(.12f,pr.TrunkRadius)+Vector3.up*pr.CrownLow*.5f,
-                            2=>toward*pr.CrownRadius*.75f+Vector3.up*(pr.CrownLow+pr.Top)*.5f,
-                            _=>toward*pr.CrownRadius*.45f+Vector3.up*Mathf.Lerp(pr.CrownLow,pr.Top,.8f),
-                        };
-                        bool hidden=Hidden(profiles,i,eyeLocal,local);
-                        var point=arena.TransformPoint(local);var normal=(point-palm).normalized;
-                        var rotation=Quaternion.FromToRotation(Vector3.up,normal);
-                        var hand=new FireToolManipulation.Hand{Valid=true,HasGripFrame=true,GripRotation=rotation,Contact=palm,Palm=new Pose(palm,rotation),Closure=0};
-                        bool aiming=game.PreviewPalmShot(hand,reached,out var shot);
-                        bool wet=aiming && shot.Hit && reached.Contains(i);
-                        string key=$"{board} {PalmNames[pose]} {Kinds[k]}";totals.TryGetValue(key,out var t);t.Shots++;
-                        if(hidden){t.Hidden++;if(wet)t.HiddenWet++;}
-                        if(wet)t.Wet++;
-                        string why;
-                        if(!aiming){t.NoAim++;why="no aim";}
-                        else if(!shot.Hit){t.NoImpact++;why="no impact";}
-                        else if(shot.ImpactTarget>=0 && shot.ImpactTarget<run.Trees.Length && shot.ImpactTarget!=i){t.Blocked++;why="hits tree "+shot.ImpactTarget;}
-                        else if(shot.ImpactTarget<0){var g=arena.InverseTransformPoint(shot.Impact);t.Ground++;why=string.Format(CultureInfo.InvariantCulture,"ground {0:F2} from base",Vector2.Distance(new Vector2(g.x,g.z),new Vector2(pr.Base.x,pr.Base.z)));}
-                        else why="hits target "+shot.ImpactTarget;
-                        if(aiming && !RingsMatch(run,arena,shot,reached))t.RingMismatch++;
-                        totals[key]=t;
-                        if(!wet && log!=null)
-                        {
-                            var picks=new StringBuilder();
-                            foreach(var c in game.PalmAim.Candidates)picks.Append(string.Format(CultureInfo.InvariantCulture," {0}:{1:F2}@{2:F1}{3}",c.Tree,c.Miss,c.Enter,c.Hidden?"h":""));
-                            log.AppendLine(string.Format(CultureInfo.InvariantCulture,"  {0} palm, tree {1} ({2},{3}) {4}{5}: {6}{7} {{{8} }}",PalmNames[pose],i,
-                                Mathf.RoundToInt((pr.Base.x)*100)/100f,Mathf.RoundToInt(pr.Base.z*100)/100f,Kinds[k],hidden?" (hidden)":"",why,
-                                shot.AssistTree>=0?" [assist "+shot.AssistTree+"]":"",picks));
-                        }
-                    }
-                }
-            }
-        }
-        // Headset test 3 (2026-11-22): "burning sheep behind trees are hard to hit", and a level only clears with no sheep on
-        // fire. One burning sheep at a time, (a) in the gap behind each front-row tree (straight behind it and .35 to either
-        // side) and (b) at each of the level's sheep homes behind the back row. From the three seated palms the palm points
-        // at what the eye can see of it: a grid on its eye-facing body and flames, and two points over it (aiming over the
-        // tree that hides it). A shot counts when the predicted splash puts the sheep out (FireRun.WaterReachesSheep).
-        // Before = FireRescueGame.PalmAimSheep off (the tree-only assist as shipped). Also: the tree hiding the sheep keeps
-        // its root, trunk and crown aims. Writes Logs/EmberdeepPalmAim/sheep-report.txt.
-        static readonly string[] SheepKinds={"body","flames","over"};
-        public struct SheepTally {public int Shots,Wet,Hidden,HiddenWet,NoAim,Blocked,Ground,TreeShots,TreeWet,CrownShots,CrownWet,RingMismatch;}
-        [UnityTest] public IEnumerator AimingAtAVisibleBurningSheepBehindTheTreesPutsItOut()
-        {
-            Directory.CreateDirectory(Folder);var log=new StringBuilder();var totals=new SortedDictionary<string,SheepTally>(System.StringComparer.Ordinal);
-            var stages=new SortedSet<int>{1,EmberdeepLevels.Count/2,EmberdeepLevels.Count-2,EmberdeepLevels.Count-1};
-            foreach(bool tilted in new[]{false,true})
-            {
-                PlayerPrefs.SetInt(EmberdeepPlayArea.TiltedKey,tilted?1:0);EmberdeepPlayArea.Reload();
-                foreach(int stage in stages)
-                {
-                    EmberdeepSession.NewExpedition();var run=EmberdeepSession.Run;
-                    typeof(FireRun).GetProperty("Stage").SetValue(run,stage);Assert.IsTrue(run.StartStage(true));
-                    yield return SceneManager.LoadSceneAsync(EmberdeepSession.FireScene);yield return null;yield return null;
-                    var game=Object.FindFirstObjectByType<FireRescueGame>();Assert.NotNull(game);Assert.AreSame(run,game.Run);
-                    game.SendMessage("OnApplicationFocus",true);
-                    EmberdeepTestFlow.StartPrepared(run);game.Refresh();yield return null;yield return null;
-                    Assert.AreEqual(FirePhase.Fighting,run.Phase);Assert.Greater(run.Animals.Length,0);
-                    log.AppendLine($"== {(tilted?"tilted":"flat")} stage {stage} ({run.StageName}): {run.Trees.Length} trees, {run.Animals.Length} sheep");
-                    string board=tilted?"tilted":"flat";
-                    try{FireRescueGame.PalmAimSheep=false;MeasureSheep(game,null,totals,board+" before");}
-                    finally{FireRescueGame.PalmAimSheep=true;}
-                    MeasureSheep(game,log,totals,board);
-                    game.ReturnToMenu();yield return Wait(.3f);
-                }
-            }
-            var summary=new StringBuilder("== burning sheep totals (visible points; hidden in brackets). before = FireRescueGame.PalmAimSheep off\n");
-            var failures=new StringBuilder();int shots=0,wet=0,beforeShots=0,beforeWet=0,treeShots=0,treeWet=0,crownShots=0,crownWet=0;
-            foreach(var pair in totals)
-            {
-                var t=pair.Value;int visible=t.Shots-t.Hidden,hit=t.Wet-t.HiddenWet;float share=visible>0?hit/(float)visible:1;
-                if(pair.Key.EndsWith("tree in front"))
-                {
-                    summary.AppendLine(string.Format(CultureInfo.InvariantCulture,"{0,-34} root/trunk {1}/{2} wet, crown {3}/{4} wet",pair.Key,t.TreeWet,t.TreeShots,t.CrownWet,t.CrownShots));
-                    treeShots+=t.TreeShots;treeWet+=t.TreeWet;crownShots+=t.CrownShots;crownWet+=t.CrownWet;continue;
-                }
-                summary.AppendLine(string.Format(CultureInfo.InvariantCulture,"{0,-34} {1,3}/{2,3} out ({3:P0})  no-aim {4}  blocked {5}  ground {6}  ring-mismatch {7}  [hidden {8}/{9} out]",
-                    pair.Key,hit,visible,share,t.NoAim,t.Blocked,t.Ground,t.RingMismatch,t.HiddenWet,t.Hidden));
-                if(pair.Key.Contains("before")){beforeShots+=visible;beforeWet+=hit;continue;}
-                shots+=visible;wet+=hit;
-                if(t.RingMismatch>0)failures.AppendLine(pair.Key+": sheep rings differ from what ApplyAnimalWater puts out");
-                // Homes (where burning sheep really are, behind the field) must hold. The gap spot is a stress case: a sheep
-                // .62 behind a front tree, half a row in front of the next; there an "over" aim's ray can run dead centre
-                // into that next crown, and the tree it really points at keeps it (2026-11-22: 80-100% per category).
-                if(share<(pair.Key.Contains(" home ")?.95f:.75f))failures.AppendLine($"{pair.Key}: {hit}/{visible} out");
-                var before=pair.Key.Replace("flat ","flat before ").Replace("tilted ","tilted before ");
-                if(totals.TryGetValue(before,out var b) && b.Shots-b.Hidden==visible && b.Wet-b.HiddenWet>hit)failures.AppendLine($"{pair.Key}: worse than before");
-            }
-            summary.AppendLine(string.Format(CultureInfo.InvariantCulture,"overall before {0}/{1} ({2:P1}), after {3}/{4} ({5:P1}); the tree in front of a burning sheep: root/trunk {6}/{7}, crown {8}/{9} wet",
-                beforeWet,beforeShots,beforeShots>0?beforeWet/(float)beforeShots:0,wet,shots,shots>0?wet/(float)shots:0,treeWet,treeShots,crownWet,crownShots));
-            if(shots>0 && wet<.95f*shots)failures.AppendLine($"overall {wet}/{shots} out");
-            if(treeShots>0 && treeWet<treeShots)failures.AppendLine($"root/trunk of the tree in front: {treeWet}/{treeShots} wet");
-            // Crown aims at that tree: the few misses go to a tree behind it (the tree assist's own crown run-on), not to the sheep.
-            if(crownShots>0 && crownWet<.98f*crownShots)failures.AppendLine($"crown of the tree in front: {crownWet}/{crownShots} wet");
-            log.Insert(0,summary+"\n");
-            File.WriteAllText(Folder+"/sheep-report.txt",log.ToString());Debug.Log("[EmberdeepPalmAim sheep]\n"+summary);
-            Assert.IsEmpty(failures.ToString(),"Aiming at a visible burning sheep puts it out, its rings match ApplyAnimalWater, and the tree in front still takes root/trunk aims:\n"+summary);
-        }
-        static void MeasureSheep(FireRescueGame game,StringBuilder log,IDictionary<string,SheepTally> totals,string board)
-        {
-            var arena=game.Arena;var run=game.Run;var eye=game.Player.ViewCamera.transform.position;
-            var forest=arena.Find("Incident forest");Assert.NotNull(forest,"tree views");
-            var profiles=new Profile[run.Trees.Length];
-            for(int i=0;i<profiles.Length;i++)profiles[i]=Visual(arena,forest.Find("Tree "+i));
-            var flat=Vector3.ProjectOnPlane(arena.forward,Vector3.up).normalized;var right=Vector3.Cross(Vector3.up,flat);
-            var eyeLocal=arena.InverseTransformPoint(eye);var reached=new List<int>();var sheepReached=new List<int>();
-            // Spots: behind each front-row tree, and the level's homes. Sheep 0 burns there; the rest stay calm at home.
-            float front=float.MaxValue;foreach(var t in run.Trees)if(t.State!=TreeState.Cleared)front=Mathf.Min(front,t.Position.z);
-            var spots=new List<(string Name,Vector3 At,int Tree)>();
-            for(int i=0;i<run.Trees.Length;i++)
-            {
-                if(run.Trees[i].State==TreeState.Cleared || run.Trees[i].Position.z>front+.5f)continue;
-                foreach(float dx in new[]{-.35f,0,.35f})spots.Add(("gap",new Vector3(run.Trees[i].Position.x+dx,0,run.Trees[i].Position.z+.62f),i));
-            }
-            foreach(var a in run.Animals)spots.Add(("home",new Vector3(a.Home.x,0,a.Home.z),-1));
-            var saved=new (Vector3 Position,bool OnFire,AnimalState State,int HeldBy)[run.Animals.Length];
-            for(int j=0;j<saved.Length;j++){var a=run.Animals[j];saved[j]=(a.Position,a.OnFire,a.State,a.HeldBy);a.OnFire=false;a.Position=a.Home;}
-            var sheep=run.Animals[0];
-            try
-            {
-                foreach(var spot in spots)
-                {
-                    sheep.Position=spot.At;sheep.OnFire=true;sheep.State=AnimalState.Waiting;sheep.HeldBy=-1;
-                    // What the eye sees of it: its eye-facing side, body and flames on a small grid, and two points over it.
-                    var toEye=new Vector3(eyeLocal.x-spot.At.x,0,eyeLocal.z-spot.At.z).normalized;var side=Vector3.Cross(Vector3.up,toEye);
-                    var aims=new List<(int Kind,Vector3 Local)>();
-                    foreach(float h in new[]{.1f,.3f,.5f})foreach(float s in new[]{-.25f,0,.25f})aims.Add((0,spot.At+toEye*.2f+side*s+Vector3.up*h));
-                    foreach(float h in new[]{.75f,1f})foreach(float s in new[]{-.15f,.15f})aims.Add((1,spot.At+toEye*.1f+side*s+Vector3.up*h));
-                    foreach(float h in new[]{1.6f,2.1f})aims.Add((2,spot.At+Vector3.up*h));
-                    // The tree hiding it: in front of it, nearest the eye-to-sheep line (gap spots: the tree it stands behind).
-                    int cover=spot.Tree;
-                    if(cover<0)
-                    {
-                        float best=.7f;
-                        for(int j=0;j<run.Trees.Length;j++)
-                        {
-                            var tp=run.Trees[j].Position;if(run.Trees[j].State==TreeState.Cleared || tp.z>=spot.At.z-.3f)continue;
-                            var a2=new Vector2(spot.At.x,spot.At.z);var b2=new Vector2(eyeLocal.x,eyeLocal.z);var p2=new Vector2(tp.x,tp.z);
-                            var ab=b2-a2;float u=Mathf.Clamp01(Vector2.Dot(p2-a2,ab)/ab.sqrMagnitude);float off=Vector2.Distance(p2,a2+ab*u);
-                            if(off<best){best=off;cover=j;}
-                        }
-                    }
-                    for(int pose=0;pose<Palms.Length;pose++)
-                    {
-                        var palm=eye+right*Palms[pose].x+Vector3.up*Palms[pose].y+flat*Palms[pose].z;var palmLocal=arena.InverseTransformPoint(palm);
-                        foreach(var (kind,local) in aims)
-                        {
-                            int k=kind;string key=$"{board} {PalmNames[pose]} {spot.Name} {SheepKinds[k]}";totals.TryGetValue(key,out var t);
-                            bool hidden=Hidden(profiles,-1,eyeLocal,local);
-                            var point=arena.TransformPoint(local);var hand=Aim(palm,point);
-                            bool aiming=game.PreviewPalmShot(hand,reached,out var shot,sheepReached);
-                            bool wet=aiming && shot.Hit && sheepReached.Contains(0);
-                            t.Shots++;if(hidden){t.Hidden++;if(wet)t.HiddenWet++;}if(wet)t.Wet++;
-                            string why;
-                            if(!aiming){t.NoAim++;why="no aim";}
-                            else if(!shot.Hit)why="no impact";
-                            else if(shot.ImpactTarget>=0 && shot.ImpactTarget<run.Trees.Length){if(!wet)t.Blocked++;why="hits tree "+shot.ImpactTarget;}
-                            else if(shot.ImpactTarget>=run.Trees.Length+run.Props.Length){if(!wet)t.Blocked++;why="hits sheep "+(shot.ImpactTarget-run.Trees.Length-run.Props.Length);}
-                            else if(shot.ImpactTarget>=run.Trees.Length){if(!wet)t.Blocked++;why="hits cabin "+(shot.ImpactTarget-run.Trees.Length);}
-                            else{var g=arena.InverseTransformPoint(shot.Impact);if(!wet)t.Ground++;why=string.Format(CultureInfo.InvariantCulture,"ground {0:F2} from sheep",Vector2.Distance(new Vector2(g.x,g.z),new Vector2(spot.At.x,spot.At.z)));}
-                            if(aiming && shot.Hit)
-                            {
-                                // FireRescueGame.OnWaterImpact: only a cabin hit skips ApplyWater (trees, the board and sheep spheres all apply it).
-                                var impact=arena.InverseTransformPoint(shot.Impact);bool prop=shot.ImpactTarget>=run.Trees.Length && shot.ImpactTarget<run.Trees.Length+run.Props.Length;
-                                float distance=Vector3.Distance(sheep.Position+Vector3.up*FireRun.AnimalHeight,impact);
-                                bool expect=!prop && distance<=run.MagicRadius+FireRun.AnimalRadius;
-                                if(expect!=sheepReached.Contains(0))
-                                {
-                                    t.RingMismatch++;
-                                    log?.AppendLine(string.Format(CultureInfo.InvariantCulture,"  RING MISMATCH {0} palm {1} ({2:F2},{3:F2}): expect {4} got [{5}] target {6} distance {7:F3} reach {8:F3}",
-                                        PalmNames[pose],spot.Name,spot.At.x,spot.At.z,expect,string.Join(",",sheepReached),shot.ImpactTarget,distance,run.MagicRadius+FireRun.AnimalRadius));
-                                }
-                            }
-                            if(!wet && !hidden && log!=null)
-                            {
-                                var picks=new StringBuilder();
-                                foreach(var c in game.PalmAim.Candidates)picks.Append(string.Format(CultureInfo.InvariantCulture," {0}:{1:F2}@{2:F1}{3}",c.Tree,c.Miss,c.Enter,c.Hidden?"h":""));
-                                log.AppendLine(string.Format(CultureInfo.InvariantCulture,"  {0} palm, {1} ({2:F2},{3:F2}) {4}: {5}{6}{7} {{{8} }}",PalmNames[pose],spot.Name,spot.At.x,spot.At.z,SheepKinds[k],why,
-                                    shot.AssistTree>=0?" [assist tree "+shot.AssistTree+"]":"",shot.AssistSheep>=0?" [assist sheep]":"",picks));
-                            }
-                            totals[key]=t;
-                        }
-                        // The tree hiding the sheep keeps its aims: root and trunk always (asserted), crowns reported.
-                        if(cover>=0 && !board.Contains("before"))
-                        {
-                            string key=$"{board} {PalmNames[pose]} {spot.Name} tree in front";totals.TryGetValue(key,out var t);
-                            var pr=profiles[cover];var at=new Vector3(palmLocal.x-pr.Base.x,0,palmLocal.z-pr.Base.z).normalized;
-                            var treeAims=new[]{pr.Base+at*pr.TrunkRadius*.8f+Vector3.up*.04f,pr.Base+at*Mathf.Min(.12f,pr.TrunkRadius)+Vector3.up*pr.CrownLow*.5f,
-                                pr.Base+at*pr.CrownRadius*.75f+Vector3.up*(pr.CrownLow+pr.Top)*.5f,pr.Base+at*pr.CrownRadius*.45f+Vector3.up*Mathf.Lerp(pr.CrownLow,pr.Top,.8f)};
-                            for(int a=0;a<treeAims.Length;a++)
-                            {
-                                if(Hidden(profiles,cover,eyeLocal,treeAims[a]))continue;
-                                bool ok=game.PreviewPalmShot(Aim(palm,arena.TransformPoint(treeAims[a])),reached,out var treeShot) && treeShot.Hit && reached.Contains(cover);
-                                if(a<2){t.TreeShots++;if(ok)t.TreeWet++;}else{t.CrownShots++;if(ok)t.CrownWet++;}
-                                if(!ok)log?.AppendLine($"  {PalmNames[pose]} palm, {spot.Name} tree {cover} ({(run.Trees[cover].State==TreeState.Burning?"burning":"calm")}) in front of the sheep: {(a<2?"root/trunk":"crown")} aim missed it [assist tree {treeShot.AssistTree} sheep {treeShot.AssistSheep}]");
-                            }
-                            totals[key]=t;
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                for(int j=0;j<saved.Length;j++){var a=run.Animals[j];(a.Position,a.OnFire,a.State,a.HeldBy)=saved[j];}
-            }
-        }
         static FireToolManipulation.Hand Aim(Vector3 palm,Vector3 point)
         {
             var rotation=Quaternion.FromToRotation(Vector3.up,(point-palm).normalized);
             return new FireToolManipulation.Hand{Valid=true,HasGripFrame=true,GripRotation=rotation,Contact=palm,Palm=new Pose(palm,rotation),Closure=0};
-        }
-
-        // The preview's reach list is exactly what OnWaterImpact -> FireRun.ApplyWater changes from this impact.
-        static bool RingsMatch(FireRun run,Transform arena,FireRescueGame.PalmShot shot,List<int> reached)
-        {
-            var expected=new List<int>();
-            bool prop=shot.ImpactTarget>=run.Trees.Length && shot.ImpactTarget<run.Trees.Length+run.Props.Length;
-            if(shot.Hit && !prop)
-            {
-                var local=arena.InverseTransformPoint(shot.Impact);
-                for(int j=0;j<run.Trees.Length;j++)
-                    if(run.Trees[j].State!=TreeState.Burnt && run.Trees[j].State!=TreeState.Cleared && FireRun.WaterReaches(run.Trees[j],local,run.MagicRadius,FireRescueGame.PalmAimRoots))expected.Add(j);
-            }
-            if(expected.Count!=reached.Count)return false;
-            for(int j=0;j<expected.Count;j++)if(expected[j]!=reached[j])return false;
-            return true;
         }
         // Eye-to-point segment through another tree's crown or trunk (a little inside their outline).
         static bool Hidden(Profile[] profiles,int self,Vector3 eye,Vector3 point)

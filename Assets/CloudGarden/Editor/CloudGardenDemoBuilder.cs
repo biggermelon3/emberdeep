@@ -13,7 +13,6 @@ namespace CloudGarden.Editor
     {
         public const string ScenePath = "Assets/CloudGarden/Scenes/CloudGardenDemo.unity";
         const string WorkshopPath = "Assets/MetaHackthone/Scenes/Workshop.unity";
-        [MenuItem("MetaHackthone/CloudGarden/Create or rebuild demo")]
         public static void Build()
         {
             if (EditorApplication.isPlaying) throw new System.InvalidOperationException("Exit Play mode before rebuilding the demo.");
@@ -56,7 +55,6 @@ namespace CloudGarden.Editor
             }
             finally { EditorSceneManager.RestoreSceneManagerSetup(setup); }
         }
-        [MenuItem("MetaHackthone/CloudGarden/Play demo")]
         public static void Play()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;

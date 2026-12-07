@@ -37,14 +37,16 @@ namespace PhysicalAssembly
         public sealed class Group
         {
             readonly AssemblyBody[] bodies;
+            readonly float contactSkin;
             readonly Vector3[] positions;
             readonly Quaternion[] rotations;
             readonly HashSet<Collider> own=new();
             readonly List<Shape> shapes=new();
             readonly Collider[] overlaps=new Collider[128];
             struct Shape { public Collider collider; public Vector3 position; public Quaternion rotation; }
-            public Group(AssemblyBody[] bodies,Pose origin)
+            public Group(AssemblyBody[] bodies,Pose origin,float contactSkin=Skin)
             {
+                this.contactSkin=Mathf.Max(0,contactSkin);
                 this.bodies=bodies; positions=new Vector3[bodies.Length]; rotations=new Quaternion[bodies.Length];
                 Physics.SyncTransforms();
                 var inverse=Quaternion.Inverse(origin.rotation);
@@ -113,7 +115,7 @@ namespace PhysicalAssembly
                         foreach(var hit in body.Rigidbody.SweepTestAll(movement/distance,distance*limit,QueryTriggerInteraction.Ignore))
                             if(Blocker(hit.collider,blocks) && Vector3.Dot(movement,hit.normal)<-.000001f)
                             {
-                                float fraction=Mathf.Max(0,hit.distance-Skin)/distance;
+                                float fraction=Mathf.Max(0,hit.distance-contactSkin)/distance;
                                 if(fraction<=limit) { limit=fraction; result.Contact=true; result.normal0=hit.normal; result.normalCount=1; }
                             }
                 float safe=0; int steps=Mathf.Max(1,Mathf.CeilToInt(requested*limit));
@@ -152,6 +154,12 @@ namespace PhysicalAssembly
                     if(remaining.sqrMagnitude<1e-10f && Quaternion.Angle(next.rotation,result.Pose.rotation)<.001f) break;
                 }
                 result.Reached=Vector3.Distance(result.Pose.position,to.position)<.00001f && Quaternion.Angle(result.Pose.rotation,to.rotation)<.01f;
+                // Convex sweeps can stop a fraction of a millimetre before touching faces.
+                // Exact socket contact is allowed only after narrow-phase clearance verifies it.
+                if(!result.Reached && contactSkin==0 && result.Contact && !result.BudgetLimited &&
+                    Vector3.Distance(result.Pose.position,to.position)<=Skin && Quaternion.Angle(result.Pose.rotation,to.rotation)<.01f && Clear(to,blocks,out _)) {
+                    Place(to); result.Pose=to; result.Reached=true;
+                }
                 return result;
             }
         }

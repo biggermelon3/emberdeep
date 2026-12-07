@@ -8,10 +8,13 @@ namespace FireRescue.Tests
     public sealed class EmberdeepBoardSimTests
     {
         // The field layout belongs to the generator (workstream O reshapes it), so these tests find their
-        // trees by position: an interior tree with a close neighbour on each side, on a board with grass.
+        // trees by position: an interior tree with tree neighbours all round but one, and grass beside it.
         // Since the levels are hand-authored (LV), the rules run on the generated grids they were written against
         // (EmberdeepLevels.GeneratedGrid via FireRun.LevelOverride), so retuning a level never moves these tests.
-        sealed class Cross { public FireRun Run; public int Centre, Right, Left, Back, Front; }
+        // Hex tiles (2026-12-02, flat-top): a tile's six neighbours lie straight back (0 degrees, board yaw as the wind
+        // uses it), back right (60), front right (120), straight front (180), front left (240) and back left (300).
+        sealed class Cross { public FireRun Run; public int Centre; public int[] Around; public int Back=>Around[0]; public int Front=>Around[3]; }
+        static readonly float[] Directions={0,60,120,180,240,300};
         static Cross Field()
         {
             for(int stage=5;stage>=2;stage--) // incidents 4..1 (stage cut, T: was stages 7..4)
@@ -19,12 +22,14 @@ namespace FireRescue.Tests
                 var run=Board(stage);if(run.Grass.Length==0)continue;
                 for(int i=0;i<run.Trees.Length;i++)
                 {
-                    int r=Toward(run,i,Vector2.right,1.3f),l=Toward(run,i,Vector2.left,1.3f),b=Toward(run,i,Vector2.up,1.3f),f=Toward(run,i,Vector2.down,1.3f);
-                    bool grass=false;foreach(var g in run.Grass)grass|=Flat(g.Position,run.Trees[i].Position)<EmberdeepBoardTuning.BaseReach;
-                    if(r>=0 && l>=0 && b>=0 && f>=0 && grass)return new Cross{Run=run,Centre=i,Right=r,Left=l,Back=b,Front=f};
+                    var around=new int[6];int trees=0;
+                    for(int k=0;k<6;k++){var d=FireWindPlan.Direction(Directions[k]);around[k]=Toward(run,i,new Vector2(d.x,d.z),1.3f);if(around[k]>=0)trees++;}
+                    bool grass=false;foreach(var g in run.Grass)grass|=Flat(g.Position,run.Trees[i].Position)<EmberdeepBoardLayout.RowSpacing+.05f;
+                    // Straight back and front must be trees (the wind tests below blow along the columns).
+                    if(trees>=5 && around[0]>=0 && around[3]>=0 && grass)return new Cross{Run=run,Centre=i,Around=around};
                 }
             }
-            Assert.Fail("no interior tree with grass nearby on any board");return null;
+            Assert.Fail("no interior tree with grass beside it on any board");return null;
         }
         static float Flat(Vector3 a,Vector3 b)=>Vector2.Distance(new Vector2(a.x,a.z),new Vector2(b.x,b.z));
         // The nearest tree from `from` within 25 degrees of `direction` (board x/z), between `beyond` and `within` away.
@@ -78,32 +83,49 @@ namespace FireRescue.Tests
             return caught;
         }
 
-        [TestCase(90f)] [TestCase(270f)] [TestCase(0f)] [TestCase(180f)]
-        public void DownwindNeighbourCatchesFirst(float degrees)
+        // Full wind toward each neighbour in turn: that neighbour catches first. Toward the one missing tree neighbour
+        // (grass, out of play here) nothing is aligned, so that case is skipped.
+        [TestCase(0)] [TestCase(1)] [TestCase(2)] [TestCase(3)] [TestCase(4)] [TestCase(5)]
+        public void DownwindNeighbourCatchesFirst(int direction)
         {
-            var x=Field();var run=x.Run;run.WindOverride=new FireWindPlan(degrees,1);Only(run,false,x.Centre);
-            int expected=degrees==90?x.Right:degrees==270?x.Left:degrees==0?x.Back:x.Front;
+            var x=Field();var run=x.Run;int expected=x.Around[direction];
+            if(expected<0)return;
+            run.WindOverride=new FireWindPlan(Directions[direction],1);Only(run,false,x.Centre);
             Assert.AreEqual(expected,run.ForecastCell(0),"forecast");
             Assert.AreEqual(expected,NextCatch(run,TreeEvery(run)+1),"actual");
         }
-        [Test] public void WindReachIsLongerDownwindAndShorterUpwind()
+        [Test] public void WindAcrossTwoNeighboursTakesTheFrontOneThenTheOther()
         {
-            // Two trees on a diagonal between 1.2 and 1.7 apart: in reach when calm (1.7) and downwind (up to 2.2),
-            // out of reach upwind (1.2).
-            var x=Field();int corner=x.Centre,diagonal=-1;
-            foreach(var way in new[]{new Vector2(1,1),new Vector2(-1,1),new Vector2(1,-1),new Vector2(-1,-1)})
-                if(diagonal<0)diagonal=Toward(x.Run,corner,way,EmberdeepBoardTuning.BaseReach-.02f,EmberdeepBoardTuning.BaseReach-EmberdeepBoardTuning.WindReach+.02f);
-            if(diagonal<0)Assert.Inconclusive("this field has no diagonal neighbours between 1.2 and 1.7 apart");
-            int stage=x.Run.Stage;var p=x.Run.Trees[corner].Position;var q=x.Run.Trees[diagonal].Position;
-            float upwind=Mathf.Atan2(p.x-q.x,p.z-q.z)*Mathf.Rad2Deg; // blowing from the diagonal back at the burning tree
-            var calm=Board(stage);calm.WindOverride=new FireWindPlan(0,0);Only(calm,false,corner);
-            foreach(var t in calm.Trees)if(t!=calm.Trees[corner] && t!=calm.Trees[diagonal])t.State=TreeState.Saved;
-            calm.InvalidateForecast();Assert.AreEqual(diagonal,NextCatch(calm,TreeEvery(calm)+1),"calm reach 1.7 covers the diagonal");
-            var up=Board(stage);up.WindOverride=new FireWindPlan(upwind,1);Only(up,false,corner);
-            foreach(var t in up.Trees)if(t!=up.Trees[corner] && t!=up.Trees[diagonal])t.State=TreeState.Saved;
-            up.InvalidateForecast();Assert.AreEqual(-1,up.ForecastCell(0));Assert.AreEqual(-1,NextCatch(up,30),"1.2 upwind reach stops it");
-            Assert.AreEqual(2.2f,EmberdeepBoardTuning.BaseReach+EmberdeepBoardTuning.WindReach,1e-5f);
-            Assert.AreEqual(1.2f,EmberdeepBoardTuning.BaseReach-EmberdeepBoardTuning.WindReach,1e-5f);
+            // Wind 90 (to the right) is 30 degrees off both right-hand neighbours: a tie, which goes to the lower cell (the
+            // front line comes first). Then the back one.
+            var x=Field();var run=x.Run;int fr=x.Around[2],br=x.Around[1];
+            if(fr<0 || br<0)return;
+            run.WindOverride=new FireWindPlan(90,1);Only(run,false,x.Centre);
+            foreach(var t in run.Trees)if(t!=run.Trees[x.Centre] && t!=run.Trees[fr] && t!=run.Trees[br])t.State=TreeState.Saved;
+            run.InvalidateForecast();
+            Assert.Less(fr,br);Assert.AreEqual(fr,NextCatch(run,TreeEvery(run)+1));Assert.AreEqual(br,NextCatch(run,TreeEvery(run)+1));
+        }
+        [Test] public void FireOnlySpreadsToANeighbouringTileEvenInFullWind()
+        {
+            // Neighbours are 1.15 apart, the next ring sqrt(3) x 1.15 = 1.99 and 2.3. Reach stops short of it in any wind,
+            // and still reaches a neighbour straight upwind.
+            Assert.Less(EmberdeepBoardTuning.MaxReach,Mathf.Sqrt(3)*EmberdeepBoardLayout.RowSpacing);
+            Assert.Greater(EmberdeepBoardTuning.BaseReach,EmberdeepBoardLayout.RowSpacing);
+            Assert.Greater(EmberdeepBoardTuning.BaseReach-EmberdeepBoardTuning.WindReach,EmberdeepBoardLayout.RowSpacing,"upwind still reaches a neighbour");
+            var x=Field();int stage=x.Run.Stage;var p=x.Run.Trees[x.Centre].Position;
+            // Every neighbour out of play (Saved never catches): only the second ring can burn. Blow straight at each of its
+            // directions in turn.
+            foreach(float degrees in new[]{0f,30f,60f,90f,120f,150f,180f,210f,240f,270f,300f,330f})
+            {
+                var run=Board(stage);run.WindOverride=new FireWindPlan(degrees,1);Only(run,false,x.Centre);
+                foreach(var t in run.Trees)if(Flat(t.Position,p)>.1f && Flat(t.Position,p)<1.3f)t.State=TreeState.Saved;
+                run.InvalidateForecast();
+                Assert.AreEqual(-1,run.ForecastCell(0),"wind "+degrees);Assert.AreEqual(-1,NextCatch(run,TreeEvery(run)+1),"wind "+degrees+": no tile jumped");
+            }
+            // Straight upwind, with only that neighbour dry: it still catches.
+            var up=Board(stage);int front=x.Front;up.WindOverride=new FireWindPlan(0,1);Only(up,false,x.Centre);
+            foreach(var t in up.Trees)if(t!=up.Trees[x.Centre] && t!=up.Trees[front])t.State=TreeState.Saved;
+            up.InvalidateForecast();Assert.AreEqual(front,NextCatch(up,TreeEvery(up)+1),"upwind neighbour");
         }
         [Test] public void SpreadIsDeterministicAcrossRunsAndFrameRates()
         {
@@ -138,7 +160,7 @@ namespace FireRescue.Tests
         }
         [Test] public void SoakingTheForecastTreeMovesTheForecastHonestly()
         {
-            var x=Field();var run=x.Run;int Right=x.Right;run.WindOverride=new FireWindPlan(90,1);Only(run,false,x.Centre);
+            var x=Field();var run=x.Run;int Right=x.Back;run.WindOverride=new FireWindPlan(0,1);Only(run,false,x.Centre);
             Assert.AreEqual(Right,run.ForecastCell(0));
             Run(run,TreeEvery(run)-4);Assert.AreEqual(Right,run.ForecastCell(0));
             // Soaked 4 s before the catch it is still wet then; soaked 9+ s before it would be dry again.
@@ -149,7 +171,7 @@ namespace FireRescue.Tests
         [Test] public void FullSoakProtectsForAboutEightSeconds()
         {
             Assert.AreEqual(8,(EmberdeepBoardTuning.FullSoak-EmberdeepBoardTuning.WetBlock)/EmberdeepBoardTuning.Tree.WetDecay,.01f);
-            var x=Field();var run=x.Run;int Right=x.Right;run.WindOverride=new FireWindPlan(90,1);Only(run,false,x.Centre);
+            var x=Field();var run=x.Run;int Right=x.Back;run.WindOverride=new FireWindPlan(0,1);Only(run,false,x.Centre);
             // Soak the downwind tree 4 s before the tree catch: it is still wet then, and is passed over.
             Run(run,TreeEvery(run)-4);
             run.ApplyWater(run.Trees[Right].Position,1,.1f,EmberdeepBoardTuning.FullSoak);float soaked=run.Elapsed;
@@ -169,7 +191,7 @@ namespace FireRescue.Tests
             var x=Field();var run=x.Run;Assert.Greater(run.Grass.Length,0);
             foreach(var g in run.Grass)
             {
-                Assert.Less(g.Position.y,.3f);Assert.AreEqual(FireFuel.Grass,g.Kind);
+                Assert.Less(g.Position.y-run.GroundAt(g.Position.x,g.Position.z),.3f,"short over its tile (heights)");Assert.AreEqual(FireFuel.Grass,g.Kind);
                 foreach(var t in run.Trees)Assert.Greater(Vector2.Distance(new Vector2(g.Position.x,g.Position.z),new Vector2(t.Position.x,t.Position.z)),.6f);
             }
             run.WindOverride=new FireWindPlan(0,0);Only(run,true,x.Centre);
@@ -220,7 +242,7 @@ namespace FireRescue.Tests
         }
         [Test] public void EveryIncidentHasAWindEntryAndPalmLessonsAreCalm()
         {
-            Assert.AreEqual(FireRun.Names.Length,FireRun.Winds.Length);
+            Assert.AreEqual(EmberdeepLevels.Count-FireRun.PalmLessons,FireRun.Winds.Length); // one per incident level (10 levels since 2026-12-03)
             var lesson=new FireRun(true);Assert.IsTrue(lesson.StartStage());Assert.IsTrue(lesson.IsPalmLesson);
             Assert.Zero(lesson.WindStrength);Assert.Zero(lesson.Grass.Length);Assert.GreaterOrEqual(lesson.ForecastCell(0),0,"the one palm lesson is a live grove since the stage cut");
             foreach(var plan in FireRun.Winds)

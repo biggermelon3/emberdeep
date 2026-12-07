@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using UnityEngine;
@@ -13,11 +14,12 @@ namespace FireRescue.Tests
     // Also writes review captures (full frame + crop) to Logs/EmberdeepReadability.
     public sealed class EmberdeepReadabilityPlayTests
     {
-        // Stage 7 = incident 4: 7 columns x 4 rows on the compact board (LoopSpec §5 Reach; was 6 rows). Index = row*7 + column.
-        // Column 3 in front of BackRow: 3, 10, 17. Which of them hide the aim point depends on the seat (since the 2026-11-22
-        // placement the sight line to BackRow's foot passes under 17's crown and through 3 and 10).
-        const int LowHeat=2, BackRow=24, Mid=19, Side=12;
-        static readonly int[] InFront={3,10,17};
+        // Stage 5 = incident 4: the generated 7-column field on hex tiles (LoopSpec §4.0; even columns 4 tiles deep, odd
+        // columns 3, grass on three inner tiles), so trees are picked by tile: LowHeat at the front right, BackRow at the
+        // back left (column 2, row 3), Mid and Side on the right. InFront: the trees within .9 of the seat's sight line to
+        // BackRow (worked out from the camera); only those may fade.
+        static int LowHeat, BackRow, Mid, Side;
+        static readonly List<int> InFront=new List<int>();
         const string Folder="Logs/EmberdeepReadability";
 
         [UnityTest] public IEnumerator LowHeatBackRowAndSeeThroughReadFromTheSeat()
@@ -25,7 +27,9 @@ namespace FireRescue.Tests
             EmberdeepSession.NewExpedition();var run=EmberdeepSession.Run;
             typeof(FireRun).GetProperty("Stage").SetValue(run,5); // FOREST INFERNO (stage 5 since the stage cut, was 7)
             run.LevelOverride=EmberdeepLevels.GeneratedGrid(5); // the 7x4 generated grid these indices name (levels are authored since LV)
-            Assert.IsTrue(run.StartStage());Assert.AreEqual(28,run.Trees.Length);
+            Assert.IsTrue(run.StartStage());Assert.AreEqual(run.Level.Trees.Length,run.Trees.Length);
+            LowHeat=run.FieldTree(4,0);BackRow=run.FieldTree(2,3);Mid=run.FieldTree(5,2);Side=run.FieldTree(5,1);
+            Assert.That(new[]{LowHeat,BackRow,Mid,Side},Has.All.GreaterThanOrEqualTo(0),"those tiles hold trees");
             Stage(run);
             var background=InputSystem.settings.backgroundBehavior;var editor=InputSystem.settings.editorInputBehaviorInPlayMode;
             InputSystem.settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
@@ -40,7 +44,7 @@ namespace FireRescue.Tests
                 // Aim off the board: nothing fades and every burning tree carries a pin and bar.
                 InputSystem.QueueStateEvent(mouse,new MouseState{position=away});
                 yield return Hold(run,.8f);
-                var readout=game.TreeReadout;Assert.NotNull(readout);Assert.AreEqual(28,readout.Count);
+                var readout=game.TreeReadout;Assert.NotNull(readout);Assert.AreEqual(run.Trees.Length,readout.Count);
                 Assert.AreEqual(run.Burning,readout.Markers,"one pin and heat bar per burning tree");
                 Assert.Zero(readout.Faded);
                 Assert.AreEqual(1,readout.GetComponentsInChildren<MeshRenderer>().Length,"all markers share one draw");
@@ -52,7 +56,15 @@ namespace FireRescue.Tests
                 Capture(camera,game.Arena,run,LowHeat,"1-LowHeatBurning");
                 Capture(camera,game.Arena,run,BackRow,"2-BackRowMarker");
                 // Aim at the back-row fire: the trees in front of it on the sight line dither out, the target stays.
-                var target=camera.WorldToScreenPoint(game.Arena.TransformPoint(run.Trees[BackRow].Position));
+                var eye=game.Arena.InverseTransformPoint(camera.transform.position);var back=run.Trees[BackRow].Position;InFront.Clear();
+                for(int i=0;i<run.Trees.Length;i++)
+                {
+                    var p=run.Trees[i].Position;
+                    if(i!=BackRow && p.z<back.z-.1f && FireRun.PointSegment(p.x,p.z,eye.x,eye.z,back.x,back.z)<.9f)InFront.Add(i);
+                }
+                Assert.IsNotEmpty(InFront);
+                // Owner 2026-12-03: the aim is a point on the board (the palm ray, the desktop mouse): aim at the back tree's root.
+                var target=camera.WorldToScreenPoint(game.Arena.TransformPoint(run.Trees[BackRow].Position-Vector3.up*FireRun.TrunkColumn));
                 InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(target.x,target.y)});
                 yield return Hold(run,.45f);
                 int Occluder=-1;

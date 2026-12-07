@@ -10,7 +10,6 @@ namespace PhysicalAssembly.Editor
 {
     public static class DownhillControlsUpgrade
     {
-        [MenuItem("MetaHackthone/Downhill/Circular grid and wheel beneath")]
         public static void CircularGrid()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");
@@ -26,7 +25,6 @@ namespace PhysicalAssembly.Editor
             if(needsMesh) BuildingSceneAuthoring.PersistResources(layout,"CircularSandboxPad");
             EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
         }
-        [MenuItem("MetaHackthone/Scene editing/Refresh Downhill two-sided wheels")]
         public static void RefreshWheelPreviews()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");
@@ -45,7 +43,6 @@ namespace PhysicalAssembly.Editor
                 { label.name="Building instructions"; label.text=DownhillController.BuildInstructions; changed=true; }
             if(changed) { EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene); }
         }
-        [MenuItem("MetaHackthone/Scene editing/Upgrade Downhill table controls")]
         public static void UpgradeActiveScene()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");

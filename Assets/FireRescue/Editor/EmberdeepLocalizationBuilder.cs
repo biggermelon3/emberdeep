@@ -31,7 +31,13 @@ namespace FireRescue.Editor
                 if(LocalizationEditorSettings.GetLocales().Any(l=>l.Identifier.Code==code))continue;
                 var locale=Locale.CreateLocale(code);AssetDatabase.CreateAsset(locale,Root+"/"+code+".asset");LocalizationEditorSettings.AddLocale(locale);
             }
-            settings.GetStartupLocaleSelectors().Clear();settings.GetStartupLocaleSelectors().Add(new EmberdeepSystemLocaleSelector());
+            // One settings asset serves every game in the project. Emberdeep's rule picks the language (it always
+            // answers, so the two after it are only a net); the command-line override, the system selector, the
+            // English net and fallback are what Shape of Memory was built against (MemoryTextTests).
+            var selectors=settings.GetStartupLocaleSelectors();selectors.Clear();
+            selectors.Add(new CommandLineLocaleSelector());selectors.Add(new EmberdeepSystemLocaleSelector());
+            selectors.Add(new SystemLocaleSelector());selectors.Add(new SpecificLocaleSelector{LocaleId=new LocaleIdentifier("en")});
+            settings.GetStringDatabase().UseFallback=true;settings.GetAssetDatabase().UseFallback=true;
             EditorUtility.SetDirty(settings);
             Directory.CreateDirectory(Root+"/Tables");AssetDatabase.Refresh();
             var collection=LocalizationEditorSettings.GetStringTableCollection("EmberdeepUI")
@@ -56,10 +62,22 @@ namespace FireRescue.Editor
                 collection.RemoveEntry(stale);
             var fonts=LocalizationEditorSettings.GetAssetTableCollection("EmberdeepFonts")
                 ??LocalizationEditorSettings.CreateAssetTableCollection("EmberdeepFonts",Root+"/Tables");
+            // Owner's font pick, 2026-12-03 (files from .agents/local/tools/emberdeep-fonts/build_fonts.py):
+            // text / caps / title faces per language; EmberdeepLocalizedText picks one per label.
             foreach(var table in fonts.AssetTables)
             {
-                string path=Root+"/Fonts/"+(table.LocaleIdentifier.Code=="zh-Hans"?"NotoSansCJKsc-Regular.otf":"LiberationSans.ttf");
-                fonts.AddAssetToTable(table,"ui.font",AssetDatabase.LoadAssetAtPath<Font>(path));
+                bool zh=table.LocaleIdentifier.Code=="zh-Hans";
+                foreach(var (key,file) in new[]{("ui.font",zh?"NotoSerifSC-Regular.ttf":"Alegreya-Regular.ttf"),
+                    ("ui.font.caps",zh?"ZCOOLXiaoWei-Regular.ttf":"MarcellusSC-Regular.ttf"),
+                    ("ui.font.title",zh?"ZCOOLXiaoWei-Regular.ttf":"Amarante-Regular.ttf")})
+                {
+                    var font=AssetDatabase.LoadAssetAtPath<Font>(Root+"/Fonts/"+file);
+                    if(!font)throw new InvalidOperationException("Missing font "+file);
+                    // Drop the old face first, so Addressables forgets a font no table uses any more.
+                    if(table.GetEntry(key)!=null && table.GetEntry(key).Guid!=AssetDatabase.AssetPathToGUID(Root+"/Fonts/"+file))
+                        fonts.RemoveAssetFromTable(table,key);
+                    fonts.AddAssetToTable(table,key,font);
+                }
                 EditorUtility.SetDirty(table);
             }
             EditorUtility.SetDirty(collection);EditorUtility.SetDirty(collection.SharedData);

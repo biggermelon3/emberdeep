@@ -13,6 +13,10 @@ namespace PhysicalAssembly.MetaXR
         public Transform XRRig;
         public Camera DesktopCamera;
         public float GrabRadius=.075f,ExtendedDot=.80f,CurledDot=.55f;
+        [Min(0)] public float MeshGrabTolerance=.005f;
+        readonly SandboxMeshContact meshContact=new();
+        bool TouchOnly => Workshop && Workshop.Downhill && Workshop.Downhill.Settings.Campaign && Workshop.Downhill.Course.SandboxPolish;
+        void OnDestroy() { meshContact.Clear(); if(Workshop) Workshop.PresentationRebound-=RegisterMenuButtons; }
         readonly GestureRecognizer[] gestures={new(),new()};
         readonly IHand[] hands=new IHand[2];
         readonly HandGrabDriver[] grips=new HandGrabDriver[2];
@@ -29,6 +33,8 @@ namespace PhysicalAssembly.MetaXR
         readonly SandboxPlaneDrag[] rayDrags={new(),new()};
         readonly bool[] rayHolding=new bool[2];
         bool wasDrive;
+        MetaPlayerRig playerRig;
+        readonly bool[] usingController=new bool[2];
         bool placed; Transform headAnchor;
         float nextPoseLog;
         readonly int[] sampleVersions={-1,-1};
@@ -49,7 +55,7 @@ namespace PhysicalAssembly.MetaXR
             }
             var player=XRRig.GetComponent<MetaPlayerRig>();
             if(!player) player=XRRig.gameObject.AddComponent<MetaPlayerRig>();
-            player.Initialize(XRRig,DesktopCamera);
+            playerRig=player; player.Initialize(XRRig,DesktopCamera);
         }
         public static void ConfigureRoomScaleRig(Transform rig)
         {
@@ -69,13 +75,19 @@ namespace PhysicalAssembly.MetaXR
             sources=XRRig.GetComponentsInChildren<Hand>(true); systemHands=XRRig.GetComponentsInChildren<OVRHand>(true);
             var ovr=XRRig.GetComponent<OVRCameraRig>();
             headAnchor=ovr?ovr.centerEyeAnchor:XRRig.GetComponentInChildren<Camera>(true).transform;
-            menuButtons=Workshop.InteractionButtons;
             for(int i=0;i<2;i++) grips[i]=new HandGrabDriver(Workshop.World,i);
-            foreach(var button in menuButtons) button.gameObject.AddComponent<MetaMenuButton>().Initialize(Workshop);
+            RegisterMenuButtons(); Workshop.PresentationRebound+=RegisterMenuButtons;
             gameObject.AddComponent<MetaArenaPlacement>().Initialize(Workshop,headAnchor?headAnchor:DesktopCamera.transform);
             rays=XRRig.GetComponentsInChildren<Oculus.Interaction.RayInteractor>(true);
             Debug.Log($"METAHACKTHONE_INPUT hands={sources.Length} rays={rays.Length} pokes={XRRig.GetComponentsInChildren<Oculus.Interaction.PokeInteractor>(true).Length} buttons={menuButtons.Length}");
-            if(XRRig.gameObject.activeInHierarchy) { if(ovr && OVRManager.display!=null) OVRManager.display.displayFrequency=90; Application.targetFrameRate=90; }
+            if(XRRig.gameObject.activeInHierarchy) { if(ovr && OVRManager.display!=null) OVRManager.display.displayFrequency=XRRenderQuality.DisplayFrequency; Application.targetFrameRate=(int)XRRenderQuality.DisplayFrequency; XRRenderQuality.Apply(); }
+        }
+        // A level loaded later (Level 2 onward) brings its own menu buttons; they need the same
+        // ray/poke registration as the ones present at startup.
+        void RegisterMenuButtons()
+        {
+            menuButtons=Workshop.InteractionButtons;
+            foreach(var button in menuButtons) if(!button.GetComponent<MetaMenuButton>()) button.gameObject.AddComponent<MetaMenuButton>().Initialize(Workshop);
         }
         void BindPointerPinches()
         {
@@ -104,12 +116,20 @@ namespace PhysicalAssembly.MetaXR
             }
             bool driving=Workshop.Session.Mode==WorkshopMode.Drive;
             if(driving!=wasDrive) { ResetGestures(); wasDrive=driving; }
-            bool menuActive=menuButtons.Any(b=>b.IsHovered||b.IsSelected);
-            SamplePalmMenu();
+            bool menuActive=menuButtons.Any(b=>b && (b.IsHovered||b.IsSelected));
+
             SampleLaunchGesture(menuActive);
             for(int i=0;i<2;i++)
             {
                 bool left=i==0;
+                if (Workshop.Downhill && playerRig.ReadController(left,out var controller))
+                {
+                    if (!usingController[i]) ResetControllerHold(i);
+                    usingController[i]=true;
+                    SampleController(i,controller,menuActive);
+                    continue;
+                }
+                if (usingController[i]) { ResetControllerHold(i); usingController[i]=false; }
                 if(!Workshop.World.HeldPart(i) || hands[i]==null) hands[i]=FindHand(i);
                 var hand=hands[i];
                 bool systemGesture=systemHands.Any(h=>h && h.GetHand()==(left?OVRPlugin.Hand.HandLeft:OVRPlugin.Hand.HandRight) && h.IsSystemGestureInProgress);
@@ -142,12 +162,12 @@ namespace PhysicalAssembly.MetaXR
                 }
                 if(Workshop.Session.Mode==WorkshopMode.Build)
                 {
-                    var nearby=FindNearbyPart(grabPose.position);
+                    var nearby=TouchOnly?meshContact.Find(Workshop.World.Parts.Values,thumb.position,tip.position,MeshGrabTolerance):FindNearbyPart(grabPose.position);
                     var builder=Workshop.Downhill?Workshop.Downhill.DragBuilder:null;
                     var heldBefore=Workshop.World.HeldPart(i);
                     var samplePose=grabPose;
                     bool rayCandidate=false;
-                    if(builder && builder.Active && buildRays[i]) {
+                    if(!TouchOnly && builder && builder.Active && buildRays[i]) {
                         var ray=buildRays[i].Ray;
                         if(!heldBefore) {
                             rayHolding[i]=false;
@@ -160,7 +180,7 @@ namespace PhysicalAssembly.MetaXR
                             builder.SetAim(i,new SandboxDragBuilder.Aim {ray=ray,maxDistance=buildRays[i].MaxRayLength,angle=Workshop.Downhill.Settings.RaySocketAngle});
                         }
                     }
-                    grips[i].Sample(true,tipDistance,hand.GetIndexFingerIsPinching(),samplePose,nearby,!LaunchBlocksInput() && !modeGesture && (!builder || !menuActive) && !Workshop.RepositionRequested && Workshop.World.EditingEnabled,Time.unscaledTime,fullGrip);
+                    grips[i].Sample(true,tipDistance,hand.GetIndexFingerIsPinching(),samplePose,nearby,!LaunchBlocksInput() && !modeGesture && (!builder || !menuActive) && !Workshop.RepositionRequested && Workshop.World.EditingEnabled,Time.unscaledTime,fullGrip,!rayCandidate);
                     if(builder && !heldBefore && Workshop.World.HeldPart(i)) rayHolding[i]=rayCandidate;
                     var held=Workshop.World.HeldPart(i); if(held) Workshop.Session.Select(held);
                     SetCommand(i,HandCommand.None);
@@ -173,6 +193,34 @@ namespace PhysicalAssembly.MetaXR
                 }
             }
         }
+        void ResetControllerHold(int hand)
+        {
+            grips[hand].Cancel();
+            Workshop.Downhill.EndRotation(hand);
+            gestures[hand].Reset();
+            hands[hand]=null;
+            rayHolding[hand]=false;
+            SetCommand(hand,HandCommand.None);
+        }
+
+        void SampleController(int hand,MotionControllerSample controller,bool menuActive)
+        {
+            var level=Workshop.Downhill;
+            SetCommand(hand,HandCommand.None);
+            if (controller.PrimaryDown && level.CanSwitchMode) { level.TrySwitchMode(); return; }
+            var pose=new Pose(controller.Tip,controller.GripPose.rotation);
+            float span=controller.GripHeld ? .008f : .065f;
+            bool available=!Workshop.RepositionRequested && !SandboxFirstEntryIntro.Playing;
+            if (level.SampleWheel(hand,true,span,controller.GripHeld,0,pose,available && !menuActive,Time.unscaledTime)) return;
+            if (!level.IsBuilding) return;
+            var candidate=TouchOnly ? meshContact.Find(Workshop.World.Parts.Values,pose.position,pose.position,MeshGrabTolerance) :
+                FindNearbyPart(pose.position);
+            // The grip owns construction. The index trigger stays free for the rig's menu ray.
+            grips[hand].Sample(true,span,controller.GripHeld,pose,candidate,available && Workshop.World.EditingEnabled,Time.unscaledTime);
+            var held=Workshop.World.HeldPart(hand);
+            if (held) Workshop.Session.Select(held);
+        }
+
         static float ReadFullGrip(IHand hand)
         {
             if(!hand.GetFingerIsHighConfidence(HandFinger.Thumb) || !hand.GetJointPose(HandJointId.HandThumbTip,out var thumb)
@@ -188,41 +236,6 @@ namespace PhysicalAssembly.MetaXR
         }
         IHand FindHand(int index) => pointerPinches[index]?pointerPinches[index].Hand:sources.FirstOrDefault(h=>h && h.isActiveAndEnabled && h.Handedness==(index==0?Handedness.Left:Handedness.Right) && h.IsTrackedDataValid);
         bool LaunchBlocksInput() => Workshop.IsChallenge && (launchBlockedFrame || Workshop.Challenge.IsAiming || Workshop.Challenge.LaunchGesture.BlocksInput);
-        void SamplePalmMenu()
-        {
-            var menu=Workshop.Downhill?Workshop.Downhill.PalmMenu:null;
-            if(!menu || !headAnchor) return;
-            var hand=FindHand(0);
-            bool suppressed=systemHands.Any(h=>h && h.IsSystemGestureInProgress);
-            bool valid=hand!=null && hand.IsConnected && hand.IsTrackedDataValid && hand.IsHighConfidence;
-            int extended=0;
-            Vector3 palm=default, normal=default;
-            if(valid && hand.GetRootPose(out var wrist)
-                && hand.GetJointPose(HandJointId.HandIndex1,out var index)
-                && hand.GetJointPose(HandJointId.HandPinky1,out var pinky)
-                && hand.GetJointPose(HandJointId.HandMiddle1,out var middle)) {
-                palm=Vector3.Lerp(wrist.position,middle.position,.5f);
-                normal=Vector3.Cross(index.position-wrist.position,pinky.position-wrist.position).normalized;
-                // Palm opening does not depend on thumb confidence or on all four
-                // fingers being visible. Count only confidently extended fingers.
-                for(int f=1;f<5;f++)
-                    if(hand.GetFingerIsHighConfidence((HandFinger)f) && hand.GetJointPose(roots[f],out var root)
-                        && hand.GetJointPose(mids[f],out var mid) && hand.GetJointPose(tips[f],out var tip)
-                        && Vector3.Dot((mid.position-root.position).normalized,(tip.position-mid.position).normalized)>ExtendedDot) extended++;
-            } else valid=false;
-            menu.Sample(valid,palm,normal,headAnchor.position,Time.unscaledDeltaTime,extended,suppressed);
-        }
-        public bool IsRightPoke(int identifier)
-        {
-            foreach(var poke in XRRig.GetComponentsInChildren<Oculus.Interaction.PokeInteractor>(true)) {
-                if(poke.Identifier!=identifier) continue;
-                var left=FindHand(0); var right=FindHand(1);
-                if(right==null || !right.IsTrackedDataValid || !right.GetJointPose(HandJointId.HandIndexTip,out var tip)) return false;
-                float distance=(tip.position-poke.Origin).sqrMagnitude;
-                return distance<.01f && (left==null || !left.IsTrackedDataValid || !left.GetJointPose(HandJointId.HandIndexTip,out var other) || distance<(other.position-poke.Origin).sqrMagnitude);
-            }
-            return false;
-        }
         void SampleLaunchGesture(bool menuActive)
         {
             launchBlockedFrame=false;
@@ -286,11 +299,13 @@ namespace PhysicalAssembly.MetaXR
         }
         public bool BlocksMenuInput()
         {
-            if(LaunchBlocksInput()) return true;
+            if(LaunchBlocksInput() || SandboxFirstEntryIntro.Playing || (Workshop.Downhill && Workshop.Downhill.Rotating)) return true;
+            if(systemHands!=null && systemHands.Any(h=>h && h.IsSystemGestureInProgress)) return true;
             if(Workshop.World.HasHolds || Workshop.World.IsBusy) return true;
             if(!XRRig.gameObject.activeInHierarchy || sources==null || Workshop.Session.Mode!=WorkshopMode.Build) return false;
             for(int i=0;i<2;i++)
             {
+                if (usingController[i]) continue;
                 var hand=FindHand(i);
                 if(hand!=null && hand.IsConnected && hand.IsTrackedDataValid && hand.GetJointPose(HandJointId.HandIndexTip,out var index) && hand.GetJointPose(HandJointId.HandThumbTip,out var thumb)
                     && FindNearbyPart((index.position+thumb.position)*.5f)) return true;

@@ -7,6 +7,7 @@ Shader "Emberdeep/Mana Crystal"
         _Flow("Drain (-1) / fill (+1)",Range(-1,1))=0
         _Dull("Empty and dull",Range(0,1))=0
         _Pulse("Gulp flash",Range(0,1))=0
+        _Magic("Inner light",Range(0,1))=1
     }
     SubShader
     {
@@ -25,6 +26,7 @@ Shader "Emberdeep/Mana Crystal"
             float _Flow;
             float _Dull;
             float _Pulse;
+            float _Magic;
             CBUFFER_END
             struct A {float4 p:POSITION;float3 n:NORMAL;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct V {float4 p:SV_POSITION;float3 n:TEXCOORD0;float3 local:TEXCOORD1;float3 world:TEXCOORD2;UNITY_VERTEX_OUTPUT_STEREO};
@@ -59,6 +61,22 @@ Shader "Emberdeep/Mana Crystal"
                 float crest=1-smoothstep(.01,.04,abs(height-_Fill-wave));
                 color+=float3(.55,1,.95)*crest*.38*step(.02,_Fill)*step(_Fill,.98);
                 color+=_Tint.rgb*step(.995,_Fill)*(.14+.07*sin(_Time.y*2));
+                // Inner light (owner's pick 2026-12-05): a glowing heart, slow light veins and twinkling specks, inside
+                // the water only. It thins with the water, fades out over the last eighth and is gone when the gem is empty.
+                float magic01=_Magic*(1-_Dull)*smoothstep(0,.125,_Fill)*lerp(.35,1,_Fill);
+                if(magic01>.001)
+                {
+                    float t=_Time.y;
+                    float2 q=i.local.xz*float2(80,34.5);
+                    float2 w=q+.35*float2(sin(q.y*3.1+t*.9),sin(q.x*3.7-t*.7));
+                    float vein=pow(saturate(1-abs(sin(w.x*4.2+w.y*1.8+t*1.2)*sin(w.y*3.6-w.x*1.4-t*.8))),7);
+                    float heart=exp(-dot(q*float2(1.1,.85),q*float2(1.1,.85))*1.6);
+                    float2 g=q*float2(3.5,6),id=floor(g),f=frac(g)-.5;
+                    float h=frac(sin(dot(id,float2(127.1,311.7)))*43758.5453);
+                    float speck=step(.5,h)*pow(saturate(sin(t*(1.8+h*2.5)+h*40)),10)*smoothstep(.24,0,length(f));
+                    float3 magic=_Tint.rgb*heart*(.85+.2*sin(t*2.4))+float3(.65,1,1)*vein*.5+float3(1,1,1)*speck*1.4;
+                    color+=magic*filled*magic01;
+                }
                 // A hard glint on whichever facet mirrors the key light, and a thin bright rim.
                 float shine=1-.8*_Dull;
                 float glint=pow(saturate(dot(n,normalize(normalize(float3(-.4,.8,-.3))+view))),24);

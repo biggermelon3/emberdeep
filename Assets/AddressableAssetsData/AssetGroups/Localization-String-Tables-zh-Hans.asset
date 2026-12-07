@@ -14,13 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
   m_GroupName: Localization-String-Tables-zh-Hans
   m_GUID: 393c8653ef4b2db45abc4ca9cdea1c20
-  m_SerializeEntries:
-  - m_GUID: 995de2cc3714c9940ad103a3927252bd
-    m_Address: EmberdeepUI_zh-Hans
-    m_ReadOnly: 1
-    m_SerializedLabels:
-    - Locale-zh-Hans
-    FlaggedDuringContentUpdateRestriction: 0
+  m_SerializeEntries: []
   m_ReadOnly: 1
   m_Settings: {fileID: 11400000, guid: d70a78b59eacb89408e05b8322a51be0, type: 2}
   m_SchemaSet:

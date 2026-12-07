@@ -19,6 +19,21 @@ namespace FireRescue.Tests
         static void Step(EmberdeepPalmGesture g,FireToolManipulation.Hand h,Vector3[] tips,int mask,Transform arena,float dt=Frame,bool strict=false)
             =>g.Sample(h,tips,mask,strict,true,arena,Range,dt);
 
+        [Test] public void ControllerTriggerCastsWithoutAnotherHandAndStopsOnReleaseOrMenuOwnership()
+        {
+            var go=Arena();
+            try
+            {
+                var g=new EmberdeepPalmGesture();var h=Water();
+                void Button(bool down,bool allowed=true)=>g.Sample(h,null,0,false,allowed,go.transform,Range,Frame,castButton:down);
+                Button(false); Assert.True(g.Aiming); Assert.False(g.Casting);
+                Button(true); Button(true); Assert.True(g.Casting); Assert.AreEqual(1,g.Presses);
+                Button(false); Assert.False(g.Casting);
+                Button(true,false); Assert.False(g.Aiming); Assert.False(g.Casting);
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
         [Test] public void OpennessStartsAtSeventyHoldsToSixtyTwoAndStaysClearOfTheGrabs()
         {
             // The grabs close at .42 (openness .58): a hand still aiming can never be grabbing.

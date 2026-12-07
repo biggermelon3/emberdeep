@@ -14,7 +14,8 @@ namespace FireRescue.Tests
     {
         [Test] public void EveryLineHasItsClipAndOrderedCardsInsideTheSpeech()
         {
-            Assert.AreEqual(15,Lines.All.Length);
+            Assert.AreEqual(10,Lines.All.Length,"15 recorded, 5 cut by the owner (2026-12-06)");
+            foreach(var cut in Lines.Cut)Assert.IsFalse(Lines.All.Contains(cut) || Lines.Finale.Contains(cut),cut.Id+" is cut");
             Assert.AreEqual(Lines.All.Length,Lines.All.Select(l=>l.Id).Distinct().Count(),"ids are unique");
             foreach(var line in Lines.All)
             {
@@ -61,7 +62,7 @@ namespace FireRescue.Tests
                 Run(line.Cards[2].At-line.Cards[1].At);Assert.AreEqual(line.Cards[2].Text,spirit.Card);
                 Run(line.DoneAt-line.Cards[2].At-.1f);Assert.IsTrue(spirit.Speaking,"still speaking");
                 Run(.2f);Assert.IsFalse(spirit.Speaking);Assert.IsTrue(spirit.Busy,"then a pause");
-                Assert.AreEqual(line.PauseAfter,spirit.PauseLeft,.15f);
+                Assert.AreEqual(line.PauseAfter,spirit.PauseLeft,.25f); // .01 s steps at double speed round each Run up
                 Run(line.PauseAfter+.1f);Assert.IsFalse(spirit.Busy,"free for the next line");
                 spirit.Say(Lines.Intro2);spirit.Silence();Assert.IsFalse(spirit.Busy,"SKIP clears the pause too");
             }
@@ -74,6 +75,13 @@ namespace FireRescue.Tests
                 .Select(l=>l.Split('\t')).GroupBy(c=>c[0]).ToDictionary(g=>g.Key,g=>g.First()[1]);
             foreach(var line in Lines.Plan)
             {
+                // A drafted line (the Rain Fan lesson, 2026-12-03) waits for the owner's recording: no clip yet, so it never
+                // plays; its cards still need their zh rows.
+                if(line.Draft && !Resources.Load<AudioClip>(line.Resource))
+                {
+                    foreach(var card in line.Cards)Assert.IsTrue(rows.TryGetValue(card.Text,out var zhDraft) && zhDraft.Any(c=>c>=0x2E80),line.Id+": zh row for \""+card.Text+"\"");
+                    continue;
+                }
                 var clip=Resources.Load<AudioClip>(line.Resource);
                 Assert.NotNull(clip,line.Id+": clip at Resources/"+line.Resource);
                 Assert.AreEqual(line.Seconds,clip.length,.05f,line.Id+": table length = clip length");
@@ -129,29 +137,24 @@ namespace FireRescue.Tests
             // Put out during the intro: neither campfire line plays.
             var d=new EmberdeepSpiritDirector();d.Begin();var f=new Facts{Step=Step.Campfire,CampfireOut=true};
             Assert.IsNull(Run(d,ref f,1));Assert.IsTrue(d.QueueEmpty);Assert.IsFalse(d.Said(Lines.FireAim));
-            // Already spraying while the aim line plays: the press line is dropped, the "too fiddly" reaction comes next.
+            // Already spraying while the aim line plays: the press line is dropped (no "too fiddly" since the 2026-12-06 cut).
             d=new EmberdeepSpiritDirector();d.Begin();f=new Facts{Step=Step.Campfire};
             Assert.AreSame(Lines.FireAim,d.Tick(.05f,f,false));
             f.Spraying=true;d.Tick(.05f,f,true);f.Spraying=false;
-            Assert.AreSame(Lines.FireFirstSpray,d.Tick(.05f,f,false));Assert.IsFalse(d.Said(Lines.FirePress));
+            Assert.IsNull(d.Tick(.05f,f,false));Assert.IsFalse(d.Said(Lines.FirePress));Assert.IsFalse(d.Said(Lines.FireFirstSpray));
             // The fire goes out under a playing line: that line is never cut (the flow waits), nothing else follows.
             d=new EmberdeepSpiritDirector();d.Begin();f=new Facts{Step=Step.Campfire};
             Assert.AreSame(Lines.FireAim,d.Tick(.05f,f,false));f.CampfireOut=true;
             Assert.IsNull(d.Tick(.05f,f,true));Assert.IsNull(d.Tick(.05f,f,false));Assert.IsTrue(d.QueueEmpty);
         }
-        [Test] public void RemindersComeAfterSilenceOnlyWhileTheDeedIsUndone()
+        // Owner's script cut (2026-12-06): no spoken reminders and no "too fiddly"; the ghost hand alone carries a stall.
+        [Test] public void NoRemindersSinceTheScriptCut()
         {
             var d=new EmberdeepSpiritDirector();d.Begin();var f=new Facts{Step=Step.Campfire};
             Assert.AreSame(Lines.FireAim,d.Tick(.05f,f,false));Assert.AreSame(Lines.FirePress,d.Tick(.05f,f,false));
-            Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.NagAfter-.3f),"Quiet a while first");
-            Assert.AreSame(Lines.FireNag1,Run(d,ref f,.6f));
-            Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.SecondNagAfter-.3f));
-            Assert.AreSame(Lines.FireNag2,Run(d,ref f,.6f));
-            Assert.IsNull(Run(d,ref f,30),"Two reminders, then the ghost hand alone");
-            // Spraying (missing, say) holds the reminder.
-            d=new EmberdeepSpiritDirector();d.Begin();f=new Facts{Step=Step.Campfire};d.Tick(.05f,f,false);d.Tick(.05f,f,false);
-            f.Spraying=true;Assert.AreSame(Lines.FireFirstSpray,d.Tick(.05f,f,false));
-            Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.NagAfter+2),"no reminder while the water flows");
+            Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.NagAfter+EmberdeepSpiritDirector.SecondNagAfter+30),"silence at a stalled campfire");
+            f.Spraying=true;Assert.IsNull(d.Tick(.05f,f,false),"no reaction to the first spray");
+            Assert.IsFalse(d.Said(Lines.FireNag1) || d.Said(Lines.FireNag2) || d.Said(Lines.FireFirstSpray));
         }
         [Test] public void PumpLinesFollowTheStrikes()
         {
@@ -163,17 +166,17 @@ namespace FireRescue.Tests
             Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.NagAfter+1),"no reminder once struck");
             f.PumpMet=true;Assert.AreSame(Lines.PumpDone,d.Tick(.05f,f,false));
             Assert.IsNull(Run(d,ref f,3),"once");
-            // Not struck at all: the how-to, then one reminder.
+            // Not struck at all: the how-to, then silence (pump.nag cut 2026-12-06).
             d=new EmberdeepSpiritDirector();d.Begin();f=new Facts{Step=Step.Pump};
             Assert.AreSame(Lines.PumpJoke,d.Tick(.05f,f,false));Assert.AreSame(Lines.PumpHow,d.Tick(.05f,f,false));
-            Assert.AreSame(Lines.PumpNag,Run(d,ref f,EmberdeepSpiritDirector.NagAfter+.3f));
+            Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.NagAfter+5));
         }
         [Test] public void TheSheepScareCutsInAndThePetLineIsSkippedIfAlreadyPetted()
         {
             var d=new EmberdeepSpiritDirector();d.Begin();var f=new Facts{Step=Step.Sheep};
             Assert.IsNull(Run(d,ref f,2),"Nothing until the spark lands");
             f.SheepLit=true;f.SheepBurning=true;Assert.AreSame(Lines.SheepFire,d.Tick(.05f,f,false));
-            f.SaplingBurning=true;Assert.AreSame(Lines.SheepNag,Run(d,ref f,EmberdeepSpiritDirector.SheepNagAfter+.3f));
+            f.SaplingBurning=true;Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.SheepNagAfter+.3f),"sheep.nag cut 2026-12-06");
             d=new EmberdeepSpiritDirector();d.Begin();f=new Facts{Step=Step.Sheep,SheepLit=true,SheepBurning=true};
             d.Tick(.05f,f,false);f.SheepBurning=false;
             Assert.IsNull(Run(d,ref f,EmberdeepSpiritDirector.SheepNagAfter+1),"No reminder once both are out");

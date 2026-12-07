@@ -6,8 +6,12 @@ namespace FireRescue
 {
     // Palm water aim feedback. One small mesh, no collisions and no fire/resource authority.
     // Show: the original faint mote chain. ShowAim (LoopSpec §3.7): a bright ballistic arc to
-    // the first surface the water hits, a marker on that surface, and a ring around every
-    // crown inside the splash radius (own mesh, so it never touches the tree heat tint).
+    // where the water lands, a marker there, and a flat ground mark under each tree and sheep the
+    // shot will water (owner 2026-12-05 round 2, item 18: they replace the splash circle, which
+    // drew a reach round the landing point while the rule counts trunks and crowns overlapped it).
+    // Owner 2026-12-03 (item 5): no aim rings round trees or burning sheep any more (the stream
+    // flies through them; EmberdeepTreeReadout's flame pins mark what burns). The marks lie on the
+    // ground (a tile's hexagon), never round a crown.
     public sealed class EmberdeepPalmAimVfx : MonoBehaviour
     {
         Mesh mesh;Material material;MeshRenderer display;
@@ -62,19 +66,37 @@ namespace FireRescue
                 indices.AddRange(new[]{n,n+1,n+2,n,n+2,n+3});
             }
         }
-        public struct Crown {public Vector3 Center;public float Radius;public bool Burning;}
         readonly List<Vector3> path=new();
-        public int LastCrownCount {get;private set;}
         public bool LastHasImpact {get;private set;}
         public Vector3 LastImpact {get;private set;}
         public int LastArcPoints=>path.Count;
+        public IReadOnlyList<Vector3> LastArc=>path;
         public bool LastArcShown {get;private set;} // false while casting: the stream is the curve (ArcCastingAlpha)
-        // velocity/origin match the WaterJet stream; impact is WaterJet.Predict's first hit.
+        // Tests: the geometry drawn (built from world points; drawn in this object's space).
+        public Mesh AimMesh=>mesh;
+
+        // A ground mark (item 18): a flat-top hexagon lying on the ground under something the shot will water. Center:
+        // world, on the ground (the tile's top); Right / Forward: the board's x / z axes scaled to the hexagon's corner
+        // radius (world), so it sits square on the board's tiles. The fireground marks the tile under each tree and burning
+        // sheep (MarkTileShare of a tile); the camp a hexagon of its own size under each fire.
+        public struct GroundMark{public Vector3 Center,Right,Forward;}
+        // *tune*: share of a tile's corner radius (EmberdeepBoardLayout.HexRadius .664 -> .64 board units, ~5 cm at the
+        // seated board's scale): a rim just inside the tile's own edge, because a crown hides the middle of its tile from the
+        // seat and the tile's front edge is what shows under it; rim width and height over the ground (m), fill alpha.
+        public const float MarkTileShare=.96f,MarkWidth=.0045f,MarkLift=.0025f,MarkFill=.30f;
+        // A deeper water blue than the pale arc, so it reads on the pale green tiles and through flame light.
+        public static readonly Color MarkColor=new Color(.16f,.56f,1);
+        readonly List<GroundMark> marks=new();
+        public IReadOnlyList<GroundMark> LastMarks=>marks;
+        public int LastMarkCount=>marks.Count;
+
+        // velocity/origin match the WaterJet stream; impact is where WaterJet.Predict lands it. watered: a ground mark under
+        // each tree and sheep this shot will water (the preview's list: SolvePalmShot / the camp's own).
         public void ShowAim(bool visible,Vector3 origin,Vector3 velocity,float range,bool hasImpact,Vector3 impact,Vector3 normal,
-            Camera camera,bool charged,bool casting,float dt,IReadOnlyList<Crown> crowns,int crownCount,Vector3 up)
+            Camera camera,bool charged,bool casting,float dt,Vector3 up,IReadOnlyList<GroundMark> watered=null)
         {
             display.enabled=visible && camera && float.IsFinite(origin.sqrMagnitude) && float.IsFinite(velocity.sqrMagnitude) && velocity.sqrMagnitude>1e-6f;
-            LastCrownCount=0;LastHasImpact=false;LastArcShown=false;
+            LastHasImpact=false;LastArcShown=false;marks.Clear();
             if(!display.enabled)return;
             if(float.IsFinite(dt))clock+=Mathf.Clamp(dt,0,.1f);material.SetFloat("_EffectTime",clock);
             vertices.Clear();indices.Clear();colors.Clear();uv.Clear();
@@ -118,16 +140,16 @@ namespace FireRescue
                 RingBand(impact+n*.002f,a,b,r*(1.2f+1.3f*pulse),.0014f,new Color(mark.r,mark.g,mark.b,mark.a*(1-pulse)*.8f),24);
                 Dot(impact+n*.003f+(eye-impact).normalized*.002f,cr,cu,.0045f,new Color(.9f,1,1,mark.a));
             }
-            if(crowns!=null)for(int i=0;i<Mathf.Min(crownCount,crowns.Count);i++)
+            // What the water will reach: a hexagon on the ground under each (the stream's crossings and the splash alike).
+            if(watered!=null)
             {
-                var c=crowns[i];if(!float.IsFinite(c.Center.sqrMagnitude) || c.Radius<=0)continue;
-                var ax=Vector3.Cross(up,Vector3.forward);if(ax.sqrMagnitude<.01f)ax=Vector3.Cross(up,Vector3.right);ax.Normalize();
-                var bx=Vector3.Cross(up,ax).normalized;
-                float bob=.08f*Mathf.Sin(clock*3+i*1.3f);
-                var ring=c.Burning?new Color(.55f,.95f,1,.95f):new Color(.40f,.88f,1,.78f);if(!charged)ring=new Color(.6f,.68f,.72f,.5f);
-                RingBand(c.Center+up*(c.Radius*bob),ax,bx,c.Radius,EmberdeepWaterTuning.CrownRingWidth,ring,32);
-                RingBand(c.Center+up*(c.Radius*bob),ax,bx,c.Radius*1.12f,EmberdeepWaterTuning.CrownRingWidth*.45f,new Color(ring.r,ring.g,ring.b,ring.a*.45f),32);
-                LastCrownCount++;
+                float breathe=.85f+.15f*Mathf.Sin(clock*3.2f);
+                var line=MarkColor;line.a=(charged?1:.55f)*breathe;var fill=MarkColor;fill.a=MarkFill*(charged?1:.6f)*breathe;
+                foreach(var m in watered)
+                {
+                    if(!float.IsFinite(m.Center.sqrMagnitude) || m.Right.sqrMagnitude<1e-10f || m.Forward.sqrMagnitude<1e-10f)continue;
+                    marks.Add(m);Hexagon(m,up,line,fill);
+                }
             }
             mesh.Clear();mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetUVs(0,uv);mesh.SetTriangles(indices,0);mesh.RecalculateBounds();
         }
@@ -144,6 +166,27 @@ namespace FireRescue
             for(int j=0;j<4;j++)colors.Add(color);
             uv.Add(new Vector4(0,0,0,0));uv.Add(new Vector4(1,0,0,0));uv.Add(new Vector4(1,1,0,0));uv.Add(new Vector4(0,1,0,0));
             indices.AddRange(new[]{n,n+1,n+2,n,n+2,n+3});
+        }
+        // A flat hexagon: a faint fill (six wedges) and a soft outline band just inside its corners, MarkLift over the ground.
+        void Hexagon(GroundMark m,Vector3 up,Color line,Color fill)
+        {
+            var c=m.Center+up*MarkLift;
+            for(int k=0;k<6;k++)
+            {
+                float a=k*Mathf.PI/3,b=(k+1)*Mathf.PI/3;
+                var ca=m.Right*Mathf.Cos(a)+m.Forward*Mathf.Sin(a);var cb=m.Right*Mathf.Cos(b)+m.Forward*Mathf.Sin(b);
+                float ia=Mathf.Max(0,1-MarkWidth*2/Mathf.Max(1e-5f,ca.magnitude)),ib=Mathf.Max(0,1-MarkWidth*2/Mathf.Max(1e-5f,cb.magnitude));
+                int n=vertices.Count;
+                // Rim: inner edge to the corner line, nearly solid (style 3 across uv.x .3-.7: only its edges soften).
+                vertices.Add(c+ca*ia);vertices.Add(c+ca);vertices.Add(c+cb);vertices.Add(c+cb*ib);
+                for(int j=0;j<4;j++)colors.Add(line);
+                uv.Add(new Vector4(.3f,0,3,0));uv.Add(new Vector4(.7f,0,3,0));uv.Add(new Vector4(.7f,1,3,0));uv.Add(new Vector4(.3f,1,3,0));
+                indices.AddRange(new[]{n,n+1,n+2,n,n+2,n+3});
+                // Fill wedge (style 3 at the band's middle: flat alpha).
+                n=vertices.Count;vertices.Add(c);vertices.Add(c+ca*ia);vertices.Add(c+cb*ib);
+                for(int j=0;j<3;j++){colors.Add(fill);uv.Add(new Vector4(.5f,.5f,3,0));}
+                indices.Add(n);indices.Add(n+1);indices.Add(n+2);
+            }
         }
         void RingBand(Vector3 center,Vector3 right,Vector3 forward,float radius,float width,Color color,int segments)
         {

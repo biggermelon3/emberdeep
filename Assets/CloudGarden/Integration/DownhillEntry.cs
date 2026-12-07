@@ -24,6 +24,11 @@ namespace CloudGarden.Integration
             }
             var content=new GameObject("Downhill workshop"); content.SetActive(false);
             runtimeSettings=Instantiate(Settings); runtimeSettings.SandboxDrillCourse=true; runtimeSettings.UseGravityGarage=true; runtimeSettings.DesignerBuilder=true; runtimeSettings.Campaign=!DesignModeSession.Enabled;
+            var factory=Layout?Layout.GetComponent<SandboxFactoryLevel>():null;
+            if(factory) {
+                runtimeSettings.Campaign=false; runtimeSettings.SandboxDrillCourse=factory.UseStarterPalette;
+                runtimeSettings.Level25D=null; runtimeSettings.Level3D=null; runtimeSettings.WorkbenchApproach=0;
+            }
             if(DesignModeSession.Enabled && DesignModeSession.SelectedLevel==DesignLevelId.GravityGarage)runtimeSettings.Level3D=null;
             var authored=Layout?Layout.GetComponent<AuthoredSandboxLayout>():null;
             if(authored) {
@@ -35,8 +40,13 @@ namespace CloudGarden.Integration
             var hands=content.AddComponent<MetaHandInputAdapter>(); hands.Workshop=Workshop; hands.XRRig=player.XRRig; hands.DesktopCamera=player.DesktopCamera;
             var desktop=content.AddComponent<DesktopInputAdapter>(); desktop.Workshop=Workshop; desktop.View=player.DesktopCamera;
             navigation.DownhillWorkshop=Workshop;
-            if(!player.IsXR) { player.DesktopCamera.backgroundColor=new Color(.13f,.18f,.20f); player.DesktopCamera.fieldOfView=45; }
+            if(!player.IsXR) {
+                player.DesktopCamera.backgroundColor=new Color(.13f,.18f,.20f); player.DesktopCamera.fieldOfView=45;
+                gameObject.AddComponent<CarScenerySky>().Bind(player.DesktopCamera,Resources.Load<Material>("CarCampaignSky"));
+            }
             RenderSettings.fog=false; content.SetActive(true);
+            // Reuse the published campaign course and palette before Start loads its test car.
+            Workshop.Downhill.TryLoadInitialFactory();
         }
         void OnDestroy() { if(runtimeSettings) Destroy(runtimeSettings); }
     }

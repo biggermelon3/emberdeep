@@ -10,7 +10,6 @@ namespace PhysicalAssembly.Editor
     public static class CourseArchAuthoring
     {
         const string Folder="Assets/MetaHackthone/Resources/CourseArches";
-        [MenuItem("MetaHackthone/Scene editing/Bake start and goal arches")]
         public static void BakeAssets()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");

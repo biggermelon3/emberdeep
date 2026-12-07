@@ -10,7 +10,7 @@ namespace PhysicalAssembly
         public Pose Pose => new(transform.position,transform.rotation);
         // Marker scale sizes the complete preview; bake the same uniform factor
         // into generated physics geometry rather than scaling Rigidbody roots.
-        public float SizeMultiplier => Mathf.Clamp(transform.localScale.x,.1f,5f);
+        public float SizeMultiplier => Mathf.Clamp(transform.localScale.x,.1f,5f)*(GetComponentInParent<SandboxLevelLayout>(true) is SandboxLevelLayout layout ? layout.BuildingScale : 1f);
         void OnDrawGizmosSelected()
         {
             Gizmos.color=Color.cyan;

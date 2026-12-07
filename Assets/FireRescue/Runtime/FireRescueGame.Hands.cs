@@ -116,7 +116,9 @@ namespace FireRescue
             if(creekStation)handVisuals.Contacts.Add(creekStation.transform);
             // Inscribed solid volumes only. Do not erase fingers in handle gaps
             // or move the user's tracked skeleton to imitate physical collision.
-            handVisuals.SetOcclusionBox(0,Arena,new Vector3(0,-.27f,6),new Vector3(4.1f,.24f,5.5f));
+            // Its top stays just under the lowest tile (heights, 2026-12-05: a field tile may sit a step under y 0).
+            float boardTop=Mathf.Min(0,Run.Board.MinLift)-.03f;
+            handVisuals.SetOcclusionBox(0,Arena,new Vector3(0,boardTop-.24f,6),new Vector3(4.1f,.24f,5.5f));
             if(hydrantStation)handVisuals.SetOcclusionBox(1,hydrantStation.transform,new Vector3(0,.11f,.075f),new Vector3(.027f,.075f,.027f));
             AddToolOcclusion(2,heldView,Run.Equipped);
             AddToolOcclusion(3,rackView,SelectedEquipment);

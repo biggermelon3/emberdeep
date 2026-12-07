@@ -8,7 +8,6 @@ namespace PhysicalAssembly.Editor {
  public static class HustleCarImporter {
   const string Art="Assets/MetaHackthone/Art/HustleCar";
   const string Generated=Art+"/Unity";
-  [MenuItem("MetaHackthone/Import Hustle car visuals")]
   public static void Import() {
    Directory.CreateDirectory(Generated); AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
    var body=MakeMaterial("Body"); var wheel=MakeMaterial("Wheel"); var camera=MakeMaterial("Camera");

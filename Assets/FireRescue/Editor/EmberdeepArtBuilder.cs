@@ -13,7 +13,6 @@ namespace FireRescue.Editor
         const string Source="Assets/FireRescue/ArtV2/Models";
         const string Output="Assets/FireRescue/Resources/EmberdeepArtV2";
         static readonly Dictionary<string,Material> Materials=new();
-        [MenuItem("Emberdeep/Art V2/Import Blender kit")]
         public static void Build()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Stop Play mode before importing Art V2.");

@@ -11,6 +11,23 @@ namespace FireRescue
         static readonly HandJointId[] Roots={HandJointId.HandIndex1,HandJointId.HandMiddle1,HandJointId.HandRing1,HandJointId.HandPinky1};
         static readonly HandJointId[] Middles={HandJointId.HandIndex2,HandJointId.HandMiddle2,HandJointId.HandRing2,HandJointId.HandPinky2};
         static readonly HandJointId[] Tips={HandJointId.HandIndexTip,HandJointId.HandMiddleTip,HandJointId.HandRingTip,HandJointId.HandPinkyTip};
+        public static FireToolManipulation.Hand ReadToolHand(CloudGarden.Integration.MetaShadowPlayer hands, bool left, bool poseValid, Pose palm)
+        {
+            if (hands.ReadController(left,out var pad))
+                return new FireToolManipulation.Hand { Valid=poseValid, Palm=palm, Contact=pad.Tip, Closure=pad.Grip, ControllerTrigger=pad.Trigger,
+                    HasGripFrame=true, GripRotation=pad.GripPose.rotation };
+            float strength; Vector3 contact; Quaternion rotation;
+            var hand=hands.UsesPortableGrip?null:hands.TrackedHand(left);
+            bool closure=hands.UsesPortableGrip?hands.TryReadPortableGrip(left,out strength,out contact):TryReadClosure(hand,out strength,out contact);
+            bool frame=hands.UsesPortableGrip?hands.TryReadPortableGripFrame(left,out rotation):TryReadPalmFrame(hand,out rotation);
+            return new FireToolManipulation.Hand { Valid=poseValid && closure && frame, Palm=palm, Contact=contact,
+                Closure=strength, HasGripFrame=frame, GripRotation=rotation };
+        }
+
+        public static bool Open(CloudGarden.Integration.MetaShadowPlayer hands,bool left)
+            => hands.ReadController(left,out var pad) ? !pad.GripHeld :
+                hands.UsesPortableGrip ? hands.IsPortablePalmOpen(left) : IsOpenPalm(hands.TrackedHand(left));
+
         public static bool TryReadPalmFrame(IHand hand,out Quaternion rotation)
         {
             rotation=Quaternion.identity;

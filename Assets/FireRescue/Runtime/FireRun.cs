@@ -4,7 +4,7 @@ using UnityEngine;
 namespace FireRescue
 {
     public enum FirePhase { Ready, Fighting, Cleared, Lost, Won, Preparing }
-    public enum TreeState { Safe, Burning, Saved, Burnt, Cleared } // Cleared: dug by the excavator (FireRun.Pieces.cs), never charred
+    public enum TreeState { Safe, Burning, Saved, Burnt, Cleared } // Cleared: dug by the excavator (cut 2026-12-05: nothing sets it now), never charred
     public enum FirePropKind { Reservoir, Cabin }
 
     // All economy and fire simulation live here so desktop and hands share the same rules.
@@ -16,11 +16,17 @@ namespace FireRescue
             public TreeState State;
             public float Heat, Wetness, Fuel = 100;
             public FireFuel Kind; // Grass patches reuse this record (FireRun.Board.cs)
+            // Item 4 (2026-12-06): its height over the 2026-12-05 typical tree, from its look (FireRun.TreeLooks.cs,
+            // EmberdeepTreeLook; 1 for a tree laid out by hand). Its splash column (ColumnPoint) and its flames follow it;
+            // the fire rules never read it.
+            public float Height = 1;
         }
         public sealed class Prop
         {
             public FirePropKind Kind;
             public Vector3 Position;
+            // A cabin's facing, degrees about up (EmberdeepLevel.CabinYaws; 0: the kit's own). Looks only: the sim reads Position.
+            public float Yaw;
             public float Charge01, ActiveRemaining, Health01 = 1, Wetness;
             public bool Used;
         }
@@ -45,8 +51,8 @@ namespace FireRescue
             "Use cannon splashes on clusters and towers on separate fronts."
         };
         public Prop[] Props { get; private set; } = Array.Empty<Prop>();
-        public string Objective => IsPalmLesson?"PALM RESCUE: cool the grove and protect the sheep.":$"RESCUE {Animals.Length} SHEEP - clear their escape paths. Spray to protect.";
-        public string Hint => IsPalmLesson?"Open left palm: aim. Touch its back with any right fingertip: water.":GoddessTutorial && Stage==3 && !SpellMode?"Right hand: gold handle. Left hand: nozzle. Squeeze to spray.":Hints[IncidentIndex];
+        public string Objective => IsPalmLesson?"PALM RESCUE: cool the grove and protect the sheep.":CompactBoard?"Put out the fires in the grove and on the sheep.":$"RESCUE {Animals.Length} SHEEP - clear their escape paths. Spray to protect.";
+        public string Hint => IsPalmLesson?"Open left palm: aim. Touch its back with any right fingertip: water.":GoddessTutorial && Stage==3 && !SpellMode?"Right hand: gold handle. Left hand: nozzle. Squeeze to spray.":Hints[Mathf.Min(IncidentIndex,Hints.Length-1)];
         public int Combo { get; private set; }
         public int BestCombo { get; private set; }
         public int Score { get; private set; }
@@ -54,7 +60,24 @@ namespace FireRescue
         public int StageBonus { get; private set; }
         public float Elapsed { get; private set; }
         public float ParTime => Level!=null?Level.Par:ParTimes[IncidentIndex];
-        public int[] IncidentStars { get; } = new int[8];
+        // LEVELDATA (2026-12-05): the level's own star rules and rewards. Star 2: at most Star2MaxBurnt trees burnt (0 on the
+        // code levels and the legacy flow). Star 3: within par, every cabin standing, and (MinSheep > 0) that many sheep alive.
+        public int Star2MaxBurnt=>Level!=null?Mathf.Max(0,Level.Star2MaxBurnt):0;
+        bool SheepAliveFor3=>Level==null || Level.MinSheep<=0 || Animals.Length-AnimalsLost>=Level.MinSheep;
+        // Coins for a clear: the level's ClearCoins, else 25 per incident by campaign position (the code levels' curve).
+        public int ClearReward=>Level!=null && Level.ClearCoins>=0?Level.ClearCoins:25*(IncidentIndex+1);
+        // Stars per stage (level select), by campaign position. One slot per level of the campaign (10 since 2026-12-03),
+        // at least the legacy 5; grows if the campaign does (the gym's order in Play mode). Saved by level id (EmberdeepSave).
+        public int[] IncidentStars
+        {
+            get
+            {
+                int n=Math.Max(GoddessTutorial?EmberdeepLevels.Count:0,Names.Length);
+                if(incidentStars.Length<n)Array.Resize(ref incidentStars,n);
+                return incidentStars;
+            }
+        }
+        int[] incidentStars=Array.Empty<int>();
         public int CabinsSaved { get { int count=0; foreach(var prop in Props) if(prop.Kind==FirePropKind.Cabin && prop.Health01>0) count++; return count; } }
         public int CabinsTotal { get { int count=0; foreach(var prop in Props) if(prop.Kind==FirePropKind.Cabin) count++; return count; } }
         float comboRemaining;
@@ -69,17 +92,34 @@ namespace FireRescue
         // Emberdeep flow: the hand-authored level being played (EmberdeepLevels, LoopSpec §8); null in the legacy tool
         // flow, which keeps the generated field (Counts/Starts above).
         public EmberdeepLevel Level { get; private set; }
-        // Dev/test: play this level for every stage instead of the table (like WindOverride, per run).
+        // Dev/test/gym: play this level for every stage instead of the campaign's (like WindOverride, per run).
         public EmberdeepLevel LevelOverride { get; set; }
+        // The level at the current stage: the one being played, or the campaign's before StartStage builds it (a fresh or
+        // restarted run, a stage just selected). Null in the legacy tool flow.
+        public EmberdeepLevel StageLevel=>!GoddessTutorial?null:Level!=null && levelStage==Stage?Level:LevelOverride??EmberdeepLevels.For(Stage);
+        int levelStage=-1;
         public int FieldColumns { get; private set; }
         public int FieldRows { get; private set; }
-        // The field's grid: column x and row z (arena units). An authored level can leave cells empty (clearings),
-        // so Trees holds only real trees; FieldTree maps a grid cell to its tree index, or -1.
+        // The field's grid: column x and tile z (arena units). On a level the tiles are hexagons with straight columns,
+        // every odd column half a row farther back (EmberdeepBoardLayout.HexZ); the legacy field is square (one z per
+        // row). An authored level can leave cells without a tree (clearings, grass, cabins, no tile), so Trees holds
+        // only real trees; FieldTree maps a grid cell to its tree index, or -1.
         float[] fieldX=Array.Empty<float>(),fieldZ=Array.Empty<float>();
         int[] fieldTree=Array.Empty<int>();
         public float FieldX(int column)=>column>=0 && column<fieldX.Length?fieldX[column]:0;
-        public float FieldZ(int row)=>row>=0 && row<fieldZ.Length?fieldZ[row]:0;
+        public float FieldZ(int column,int row)=>Level!=null?EmberdeepLevel.TileZ(column,row):row>=0 && row<fieldZ.Length?fieldZ[row]:0;
         public int FieldTree(int column,int row)=>column>=0 && column<FieldColumns && row>=0 && row<FieldRows && column+row*FieldColumns<fieldTree.Length?fieldTree[column+row*FieldColumns]:-1;
+        // Every hex tile of the level (none in the legacy flow): what stands on it and where. Cell: the tree's index in
+        // Trees, a grass tile's cell (Trees.Length + its Grass index), a cabin's index in Props, -1 for a clearing.
+        public readonly struct Tile
+        {
+            public readonly int Column, Row, Cell;public readonly HexTileKind Kind;public readonly Vector3 Position;
+            public Tile(int column,int row,HexTileKind kind,int cell,Vector3 position){Column=column;Row=row;Kind=kind;Cell=cell;Position=position;}
+        }
+        public Tile[] Tiles { get; private set; }=Array.Empty<Tile>();
+        // The whole board as hex tiles (item 4, 2026-12-03): the field's tiles above (board tile i = Tiles[i]) plus the
+        // border tiles out to the plinth's edge. Empty off a level.
+        public EmberdeepHexBoard Board { get; private set; }=new EmberdeepHexBoard();
         // Sheep lanes: x of the gaps between neighbouring columns of the front row (one column: either side of it).
         public float[] FieldLanes()
         {
@@ -90,7 +130,7 @@ namespace FireRescue
                 return gaps;
             }
             int columns=Mathf.Min(FieldColumns,Trees.Length);
-            if(columns<2)return new[]{-EmberdeepBoardLayout.ColumnSpacing*.5f,EmberdeepBoardLayout.ColumnSpacing*.5f};
+            if(columns<2)return new[]{-EmberdeepBoardLayout.LegacyColumnSpacing*.5f,EmberdeepBoardLayout.LegacyColumnSpacing*.5f};
             var lanes=new float[columns-1];
             for(int c=0;c+1<columns;c++)lanes[c]=(Trees[c].Position.x+Trees[c+1].Position.x)*.5f;
             return lanes;
@@ -237,7 +277,7 @@ namespace FireRescue
             int incident=IncidentIndex;
             int columns;
             // Emberdeep: the hand-authored level (EmberdeepLevels). Legacy tool flow: the generated field below.
-            Level=CompactBoard?LevelOverride??EmberdeepLevels.For(Stage):null;
+            Level=CompactBoard?LevelOverride??EmberdeepLevels.For(Stage):null;levelStage=Stage;
             if(Level!=null)columns=BuildLevelField(Level);
             else
             {
@@ -247,7 +287,7 @@ namespace FireRescue
                 Trees=new Tree[count];
                 for(int i=0;i<count;i++)
                 {
-                    float x=(i%columns-(columns-1)*.5f)*EmberdeepBoardLayout.ColumnSpacing;
+                    float x=(i%columns-(columns-1)*.5f)*EmberdeepBoardLayout.LegacyColumnSpacing;
                     float z=EmberdeepBoardLayout.FrontRowZ+(i/columns)*EmberdeepBoardLayout.RowSpacing;
                     // Later incidents have two groves separated by an access lane.
                     if(incident>=2 && columns%2==0)x+=Mathf.Sign(x)*EmberdeepBoardLayout.AccessLane;
@@ -261,10 +301,14 @@ namespace FireRescue
             }
             BuildGrass(columns);
             BuildProps();
+            BuildTiles();
+            ApplyTreeLooks(); // each tree's look and height, on its tile's lift (FireRun.TreeLooks.cs, item 4 2026-12-06)
             BuildAnimals();
             BuildPieces(); // tray pieces and the board's squares (FireRun.Pieces.cs)
             Combo=Stars=StageBonus=0;Elapsed=comboRemaining=0;
-            CountdownRemaining=-1;Phase=prepare?FirePhase.Preparing:FirePhase.Fighting; spreadTime=0;CancelTrigger();cooldown=0; return true;
+            CountdownRemaining=-1;Phase=prepare?FirePhase.Preparing:FirePhase.Fighting; spreadTime=0;CancelTrigger();cooldown=0;
+            Restored=false;CampaignBoundary(); // a level laid out: the campaign is saved "at" it (FireRun.Campaign.cs)
+            return true;
         }
         // Production replay retains earnings and upgrades. Historical equipment
         // fixtures keep checkpoint rollback for their isolated accounting tests.
@@ -291,30 +335,51 @@ namespace FireRescue
             Phase=FirePhase.Ready;
             return StartStage(prepare);
         }
-        // The authored field: trees row-major from the front row, fires as the map says. Grass, cabins, sheep and the
-        // piece squares follow from the same level (BuildGrass, BuildProps, BuildAnimals, BuildPieces).
+        // The authored field: one tree per tree tile, front line first (EmberdeepLevel.Trees), fires as the map says.
+        // Grass, cabins, sheep, the tiles and the piece corners follow from the same level (BuildGrass, BuildProps,
+        // BuildTiles, BuildAnimals, BuildPieces).
         int BuildLevelField(EmberdeepLevel level)
         {
             int columns=level.Columns,rows=level.Rows;
             FieldColumns=columns;FieldRows=rows;
-            fieldX=new float[columns];fieldZ=new float[rows];fieldTree=new int[columns*rows];
+            fieldX=new float[columns];fieldZ=Array.Empty<float>();fieldTree=new int[columns*rows];
             for(int c=0;c<columns;c++)fieldX[c]=level.ColumnX(c);
-            for(int r=0;r<rows;r++)fieldZ[r]=EmberdeepLevel.RowZ(r);
             for(int i=0;i<fieldTree.Length;i++)fieldTree[i]=-1;
             var cells=level.Trees;Trees=new Tree[cells.Length];
             for(int i=0;i<cells.Length;i++)
             {
                 var cell=cells[i];
-                Trees[i]=new Tree{Position=new Vector3(fieldX[cell.Column],.7f,fieldZ[cell.Row]),State=cell.Burning?TreeState.Burning:TreeState.Safe,Heat=cell.Burning?level.StartHeat:0};
-                fieldTree[cell.Column+cell.Row*columns]=i;
+                // A tree may stand outside the lattice (EmberdeepLevel.ParseExplicit): its x from its own column, and FieldTree
+                // (the lattice's grid) only knows the ones inside.
+                Trees[i]=new Tree{Position=new Vector3(level.ColumnX(cell.Column),.7f,EmberdeepLevel.TileZ(cell.Column,cell.Row)),State=cell.Burning?TreeState.Burning:TreeState.Safe,Heat=cell.Burning?level.StartHeat:0};
+                if(cell.Column>=0 && cell.Column<columns && cell.Row>=0 && cell.Row<rows)fieldTree[cell.Column+cell.Row*columns]=i;
             }
             return columns;
         }
+        // After the trees, grass and cabins: the level's tiles with what stands on each (FireRun.Tiles).
+        void BuildTiles()
+        {
+            if(Level==null){Tiles=Array.Empty<Tile>();Board=new EmberdeepHexBoard();return;}
+            var cells=Level.Tiles;Tiles=new Tile[cells.Length];Board=EmberdeepHexBoard.For(Level);
+            for(int i=0;i<cells.Length;i++)
+            {
+                var t=cells[i];
+                int cell=t.Kind==HexTileKind.Tree?t.Index:t.Kind==HexTileKind.Grass?Trees.Length+t.Index:t.Kind==HexTileKind.Cabin?t.Index:-1;
+                Tiles[i]=new Tile(t.Column,t.Row,t.Kind,cell,new Vector3(t.At.x,0,t.At.y));
+            }
+            // Heights (owner 2026-12-05): whatever stands on a tile stands on its lift (EmberdeepHexBoard). Trees, grass and
+            // cabins were laid out on flat ground (y .7, GrassHeight, .7) just before this.
+            foreach(var tree in Trees)tree.Position.y+=Board.LiftAt(tree.Position.x,tree.Position.z);
+            foreach(var patch in Grass)patch.Position.y+=Board.LiftAt(patch.Position.x,patch.Position.z);
+            foreach(var prop in Props)prop.Position.y+=Board.LiftAt(prop.Position.x,prop.Position.z);
+        }
+        // Ground height (arena y) at a board point: the lift of the tile there (0 off the board and off a level).
+        public float GroundAt(float x,float z)=>Board.LiftAt(x,z);
         void BuildProps()
         {
             int incident=IncidentIndex;
             // §5: towers come from the tray now (FireRun.Pieces.cs); the board flow pre-places only the level's cabins.
-            if(Level!=null){var at=Level.Cabins;Props=new Prop[at.Length];for(int i=0;i<at.Length;i++)Props[i]=Cabin(at[i].x,at[i].y);return;}
+            if(Level!=null){var at=Level.Cabins;var yaw=Level.CabinYaws;Props=new Prop[at.Length];for(int i=0;i<at.Length;i++){Props[i]=Cabin(at[i].x,at[i].y);Props[i].Yaw=yaw[i];}return;}
             if(incident==0){Props=Array.Empty<Prop>();return;}
             // Legacy tool flow: spray-to-fill reservoirs and cabins on the generated field.
             if(incident==1){Props=new[]{Reservoir(-.59f,3.575f)};return;}
@@ -334,10 +399,10 @@ namespace FireRescue
         {
             Supply.Interrupt("New expedition");entryCheckpoint=null;SuppliedWater=ConsumedWater=0;recoveredWater=0;ResetRecovery();AssistedRefills=0;triggerNeedsOpen=false;
             MagicLevel=0;MagicWater=MagicCapacity;MagicConsumed=MagicPumped=0;PalmTutorialComplete=false;Array.Clear(LearnedActions,0,LearnedActions.Length);
-            Stage=Coins=Rescued=0;Equipped=FireEquipmentId.Extinguisher;StationTier=WaterStationTier.LeverWell;
+            Stage=Coins=Rescued=0;Restored=false;Equipped=FireEquipmentId.Extinguisher;StationTier=WaterStationTier.LeverWell;
             for(int i=0;i<4;i++){owned[i]=i==0;upgrades[i]=0;tanks[i]=i==0?60:0;}
-            Trees=Array.Empty<Tree>();Grass=Array.Empty<Tree>();Phase=FirePhase.Ready;spreadTime=grassSpreadTime=cooldown=0;version++;CancelTrigger();
-            Props=Array.Empty<Prop>();ResetPieces();ResetPieceUpgrades();Combo=BestCombo=Score=Stars=StageBonus=0;Elapsed=comboRemaining=0;Array.Clear(IncidentStars,0,IncidentStars.Length);
+            Trees=Array.Empty<Tree>();Grass=Array.Empty<Tree>();Tiles=Array.Empty<Tile>();Board=new EmberdeepHexBoard();Phase=FirePhase.Ready;spreadTime=grassSpreadTime=cooldown=0;version++;CancelTrigger();
+            Props=Array.Empty<Prop>();ResetPieces();ResetPieceUpgrades();ResetWaterUpgrades();Combo=BestCombo=Score=Stars=StageBonus=0;Elapsed=comboRemaining=0;Array.Clear(IncidentStars,0,IncidentStars.Length);
             Animals=Array.Empty<Animal>();
             if(playtestAllSpells)GrantAllSpells();
         }
@@ -393,7 +458,7 @@ namespace FireRescue
                 if(!(IsPalmLesson && Stage==0) && spreadTime>=10-IncidentIndex) { spreadTime=0; Spread(); }
             }
             TickProps(dt);
-            TickPieces(dt); // towers, excavators, plane (FireRun.Pieces.cs)
+            TickPieces(dt); // water towers (FireRun.Pieces.cs)
             TickAnimals(dt);
             CheckOutcome();
             return Phase==FirePhase.Fighting && SprayAmount>0;
@@ -405,49 +470,82 @@ namespace FireRescue
             else if(Burning==0 && AnimalsOnFire==0)
             {
                 StageBonus=CabinsSaved*CabinReward;
-                Coins+=25*(IncidentIndex+1)+StageBonus;
-                Stars=1+(Burnt==0?1:0)+(CabinsSaved==CabinsTotal && Elapsed<=ParTime?1:0);
+                Coins+=ClearReward+StageBonus;
+                Stars=1+(Burnt<=Star2MaxBurnt?1:0)+(CabinsSaved==CabinsTotal && Elapsed<=ParTime && SheepAliveFor3?1:0);
                 IncidentStars[Stage]=Stars;
                 Score+=Stars*250+CabinsSaved*200;
                 Phase=Stage==StageCount-1?FirePhase.Won:FirePhase.Cleared;
                 CancelTrigger();
+                // Owner 2026-11-28: a saved forest fills the gem at once. Passive refill after the clear read as a
+                // mystery rising tone; FireRescueGame.RenderGem shows the jump without the fill sound.
+                if(GemMode)FillGem();
+                PaySafeAnimals(); // the sheep count and coins are final at the clear (FireRun.SheepSafe)
+                RecordSheepSaved(); // the camp finale's flock (FireRun.Finale.cs)
             }
             if(Phase!=FirePhase.Fighting){ResetRecovery();foreach(var prop in Props)prop.ActiveRemaining=0;version++;}
             if(Phase==FirePhase.Cleared || Phase==FirePhase.Won)SmotherGrass();
+            if(Phase!=FirePhase.Fighting)CampaignBoundary(); // results: saved (FireRun.Campaign.cs)
         }
-        // The one splash-reach rule: ApplyWater, the palm aim's crown rings and its aim assist all use it.
+        // The one splash-reach rule: ApplyWater, the palm water preview (FireRescueGame.SolvePalmShot) and the level bot use it.
         public static bool WaterReaches(Tree tree,Vector3 point,float radius)=>tree!=null && Vector3.Distance(tree.Position,point)<=radius;
-        // Palm water (playtest 2026-11-22, "the root doesn't count"): against the .7-up point a ground splash only reached
-        // ~.43 from the trunk (MagicRadius .82). column: the distance is to the trunk column instead, the vertical segment
-        // from the ground (Position - TrunkColumn) up to Position. FireRescueGame.OnWaterImpact passes it for palm hits only;
-        // tower rain, the plane, tools and spells keep the point.
+        // Goddess water (playtest 2026-11-22, "the root doesn't count"): against the .7-up point a ground splash only reached
+        // ~.43 from the trunk (MagicRadius .82). column: the distance is to the tree's column instead, from the ground
+        // (Position - TrunkColumn) up through the crown (Position + CrownColumn, ~1.9 up, the crowns' tops), so a splash at
+        // the root counts and a splash between two trees counts for both. FireRescueGame.OnWaterImpact passes it for goddess
+        // water (palm and fan); tower rain, the plane, tools, bolts and orbs keep the point.
+        // Item 4 (2026-12-06): trees differ in height; the column follows its own tree, (TrunkColumn + CrownColumn) x
+        // Tree.Height from the ground (Height 1: exactly as before).
         public const float TrunkColumn=.7f;
-        public static Vector3 TrunkPoint(Tree tree,Vector3 point)
+        public const float CrownColumn=1.2f;
+        public static Vector3 ColumnPoint(Tree tree,Vector3 point)
         {
-            var p=tree.Position;return new Vector3(p.x,Mathf.Clamp(point.y,p.y-TrunkColumn,p.y),p.z);
+            var p=tree.Position;float top=tree.Height==1?CrownColumn:(TrunkColumn+CrownColumn)*Mathf.Max(0,tree.Height)-TrunkColumn;
+            return new Vector3(p.x,Mathf.Clamp(point.y,p.y-TrunkColumn,p.y+Mathf.Max(top,-TrunkColumn)),p.z);
         }
         public static bool WaterReaches(Tree tree,Vector3 point,float radius,bool column)=>
-            column?tree!=null && Vector3.Distance(TrunkPoint(tree,point),point)<=radius:WaterReaches(tree,point,radius);
+            column?tree!=null && Vector3.Distance(ColumnPoint(tree,point),point)<=radius:WaterReaches(tree,point,radius);
         public void ApplyWater(Vector3 point,float amount,float radius=-1,float wetness=1)=>ApplyWater(point,amount,radius,wetness,false);
-        public void ApplyWater(Vector3 point,float amount,float radius,float wetness,bool column)
+        public void ApplyWater(Vector3 point,float amount,float radius,float wetness,bool column)=>ApplyWater(point,amount,radius,wetness,column,default);
+        // watered: the water targets this water already reached on its way (goddess water flies through trees and sheep,
+        // WaterJet.Impact.Watered; indices as FireRescueGame.UpdateTargets: trees, props, then sheep, SheepTarget). They take
+        // no second share of it: one packet waters each target once.
+        public void ApplyWater(Vector3 point,float amount,float radius,float wetness,bool column,WaterJet.TargetSet watered)
         {
             if(Phase!=FirePhase.Fighting || !PositiveFinite(amount) || !Finite(point.x) || !Finite(point.y) || !Finite(point.z) || !Finite(radius) || !Finite(wetness))return;
             if(radius<0)radius=.6f+Width;
             for(int i=0;i<Trees.Length;i++)
-            {
-                var tree=Trees[i];if(!WaterReaches(tree,point,radius,column))continue;
-                if(wetness>tree.Wetness){tree.Wetness=wetness;version++;}
-                if(tree.State!=TreeState.Burning)continue;
-                tree.Heat=Mathf.Max(0,tree.Heat-amount);version++;
-                if(tree.Heat>0)continue;
-                tree.State=TreeState.Saved;Rescued++;
-                Combo++;BestCombo=Mathf.Max(BestCombo,Combo);comboRemaining=3;
-                Score+=100+Mathf.Min(Combo-1,9)*20;
-                Extinguished?.Invoke(i);
-            }
+                if(!watered.Has(i) && WaterReaches(Trees[i],point,radius,column))WaterTree(i,amount,wetness);
             if(BoardRules && ApplyGrassWater(point,amount,radius,wetness))version++;
-            ApplyAnimalWater(point,amount,radius);
+            ApplyAnimalWater(point,amount,radius,watered);
             CheckOutcome();
+        }
+        // Owner 2026-12-03: goddess water flying through one tree or sheep on its way to the board (WaterJet.Impact.Passing).
+        // That target alone takes the packet's water, exactly as a splash reaching it would. target: a water-target index.
+        public void ApplyPassingWater(int target,float amount,float wetness)
+        {
+            if(Phase!=FirePhase.Fighting || !PositiveFinite(amount) || !Finite(wetness))return;
+            if(target>=0 && target<Trees.Length)WaterTree(target,amount,wetness);
+            else if(target>=SheepTarget(0) && target<SheepTarget(Animals.Length))
+            {
+                var a=Animals[target-SheepTarget(0)];
+                if(a.State==AnimalState.Waiting || a.State==AnimalState.Running)WaterSheep(a,amount);
+            }
+            else return;
+            CheckOutcome();
+        }
+        // The water-target index of sheep i: FireRescueGame.UpdateTargets lays out the trees, the props, then the sheep.
+        public int SheepTarget(int i)=>Trees.Length+Props.Length+i;
+        void WaterTree(int i,float amount,float wetness)
+        {
+            var tree=Trees[i];
+            if(wetness>tree.Wetness){tree.Wetness=wetness;version++;}
+            if(tree.State!=TreeState.Burning)return;
+            tree.Heat=Mathf.Max(0,tree.Heat-amount);version++;
+            if(tree.Heat>0)return;
+            tree.State=TreeState.Saved;Rescued++;
+            Combo++;BestCombo=Mathf.Max(BestCombo,Combo);comboRemaining=3;
+            Score+=100+Mathf.Min(Combo-1,9)*20;
+            Extinguished?.Invoke(i);
         }
         // Only a direct projectile collision fills a tower. Area water still affects trees,
         // but a sprinkler cannot charge itself or another tower through its own spray.

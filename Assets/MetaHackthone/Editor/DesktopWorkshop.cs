@@ -15,7 +15,6 @@ namespace PhysicalAssembly.Editor
             if(!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             EditorSceneManager.OpenScene(MainMenuBuilder.ScenePath);
         }
-        [MenuItem("MetaHackthone/Play Desktop Game")]
         public static void Play()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) return;

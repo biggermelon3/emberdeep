@@ -10,6 +10,8 @@ namespace FireRescue
     {
         Vector3 placedHead,placedForward;
         bool placedOnce,playAreaHooked;
+        // Counts placements from a new seat (start, recenter); the play-area options re-place from the same seat and keep it.
+        int seatVersion;
         // The seat the board was placed from (recenter moves it, the play-area options keep it): the sky window's anchor.
         public Vector3? SeatAnchor=>placedOnce?placedHead:null;
         public EmberdeepBoardFit BoardFit {get;private set;}
@@ -61,7 +63,7 @@ namespace FireRescue
         }
         void PlaceArena(Transform view)
         {
-            placedHead=view.position;placedForward=view.forward;placedOnce=true;
+            placedHead=view.position;placedForward=view.forward;placedOnce=true;seatVersion++;
             if(!playAreaHooked){playAreaHooked=true;EmberdeepPlayArea.Changed+=OnPlayAreaChanged;}
             PlaceArenaFromAnchor();
         }

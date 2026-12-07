@@ -11,9 +11,13 @@ namespace FireRescue
     // already retired both and PlayerPrefs survive an APK update):
     // - KeyVersion: a bump makes every hint new again once, on every device (the old counts are ignored, then dropped).
     // - ResetAll: the camp's SHOW HINTS button and starting the camp tutorial (HOW TO PLAY).
+    // - NewCampaign: the camp's NEW GAME (owner's playtest 2026-12-05, T1): tutorials are once per campaign, not once per
+    //   install. Build and Run installs with `adb install -r`, which keeps PlayerPrefs, so a "reinstall" started a new
+    //   campaign with every lesson already done.
     public sealed class EmberdeepFirstHints : MonoBehaviour
     {
-        public enum Move { Water, Pump, Bell, Slap }
+        // Fan (2026-12-03): the Rain Fan's two-palm push, the first time a level unlocks it (FireRun.FanUnlocked).
+        public enum Move { Water, Pump, Bell, Slap, Fan }
         public const int Shows=2;
         public const float PipSize=.009f,PipStep=.016f;
         public const string KeyVersion="v2"; // v1 = "Emberdeep.Hint.<Move>" (test builds up to 2026-11-22)
@@ -31,6 +35,11 @@ namespace FireRescue
             foreach(var m in Moves){PlayerPrefs.DeleteKey(Key(m));PlayerPrefs.DeleteKey(OldKey(m));}
             PlayerPrefs.Save();Reset?.Invoke();
         }
+        // A new campaign (the player's NEW GAME, EmberdeepCamp.PressNewGame) brings back everything a campaign teaches:
+        // these ghost-hand hints and, through Reset, the Plan lessons (EmberdeepPlanSpirit) and the tower tip
+        // (EmberdeepTowerTip). CONTINUE keeps them done. The first-play HOW TO PLAY question (EmberdeepCamp.TutorialPrefsKey)
+        // stays once per install. Internal EmberdeepSession.NewExpedition calls (tests, dev jumps) don't call this.
+        public static void NewCampaign()=>ResetAll();
 
         EmberdeepInteractionDemo demo;Transform pips;Renderer[] pipRenderers;Material pipMaterial;MaterialPropertyBlock block;
         public Move? Showing {get;private set;}
@@ -43,12 +52,15 @@ namespace FireRescue
             if(PlayerPrefs.HasKey(OldKey(move)))PlayerPrefs.DeleteKey(OldKey(move)); // v1 count: ignored, dropped
             PlayerPrefs.SetInt(Key(move),count+1);PlayerPrefs.Save();
         }
-        // pose: where the ghost plays (its +Z faces away from the eye). mirror: water hand on the right.
+        // pose: where the ghost plays (its +Z faces away from the eye). mirror: the demo flipped left-right. The demos are
+        // authored with a left gem hand and a right free hand (real anatomy, round 2 2026-12-05), so the water hint mirrors
+        // for a right water hand and the pump fist for a left free hand.
         public void Present(Move move,Pose pose,float scale,bool mirror,Camera eye)
         {
             if(!Needed(move)){Hide();return;}
             Ensure();
-            var action=move==Move.Water?EmberdeepInteractionDemo.Action.Goddess:move==Move.Slap?EmberdeepInteractionDemo.Action.Slap:EmberdeepInteractionDemo.Action.Hammer;
+            var action=move==Move.Water?EmberdeepInteractionDemo.Action.Goddess:move==Move.Slap?EmberdeepInteractionDemo.Action.Slap:
+                move==Move.Fan?EmberdeepInteractionDemo.Action.Fan:EmberdeepInteractionDemo.Action.Hammer;
             if(Showing!=move){demo.Show(action);demo.SetCaptionVisible(false);Showing=move;}
             if(!demo.gameObject.activeSelf)demo.gameObject.SetActive(true);
             demo.transform.SetPositionAndRotation(pose.position,pose.rotation);

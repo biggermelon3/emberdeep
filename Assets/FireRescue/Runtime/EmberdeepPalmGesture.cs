@@ -7,10 +7,9 @@ namespace FireRescue
     // both get the same open-palm and gem-press rules.
     public sealed class EmberdeepPalmGesture
     {
-        // Resolves the palm ray onto something worth watering before the board-plane fallback (the fireground: the tree or
-        // burning sheep the palm points at, EmberdeepPalmAim). tree: what it snapped to (EmberdeepPalmAim.Pick's target
-        // index), reported as AssistTree.
-        public delegate bool AimAssist(Vector3 origin,Vector3 direction,float range,out Vector3 target,out int tree);
+        // The aim is where the palm ray meets the board (Target). Owner 2026-12-03: no tree, sheep or water sphere catches the
+        // ray (the 2026-11-22 snap assist and the 2026-11-28 first-hit stop are gone); the stream flies through what stands
+        // in its way to that point (WaterJet.Bodies).
 
         // *tune* Palm openness = 1 - Hand.Closure. Closure is the four-finger mean of GrabLatch.FingerCurl (1 - cos of the
         // bend from the proximal phalanx to the tip), read on both runtimes; the sheep and piece grabs use the same scale.
@@ -45,19 +44,20 @@ namespace FireRescue
         public bool Casting {get;private set;}
         public Vector3 Origin {get;private set;}
         public Vector3 Target {get;private set;}
-        public int AssistTree {get;private set;}=-1;
         // Presses started since construction (tests, the device log). Not reset.
         public int Presses {get;private set;}
         // This frame used the water hand's last seen pose (HandGrace).
         public bool Bridged {get;private set;}
         bool pressed;float sinceTouch,pressedFor,lostFor;
         FireToolManipulation.Hand lastHand;
-        public void Reset(){Aiming=Casting=pressed=Bridged=false;sinceTouch=pressedFor=lostFor=0;AssistTree=-1;}
+        public void Reset(){Aiming=Casting=pressed=Bridged=false;sinceTouch=pressedFor=lostFor=0;}
         // fingersOpen: the caller's strict open-palm read (EmberdeepHandGrasp.IsOpenPalm, PICO OpenPalm). It reads the same
         // finger joints as Closure and implies the closure gate, so for a tracked hand the closure gate decides; true also
         // opens a synthetic hand (tests, PreviewPalmShot).
+        // The board the palm ray lands on (FireRescueGame sets it each frame); null: the flat board top.
+        public EmberdeepHexBoard Ground;
         public void Sample(FireToolManipulation.Hand left,Vector3[] rightTips,int validTips,bool fingersOpen,
-            bool allowed,Transform arena,float range,float dt,AimAssist assist=null)
+            bool allowed,Transform arena,float range,float dt,bool? castButton=null)
         {
             if(!allowed || !arena || !float.IsFinite(dt) || dt<=0){Reset();return;}
             dt=Mathf.Min(dt,.1f);
@@ -67,18 +67,20 @@ namespace FireRescue
             else{Reset();return;}
             Vector3 normal=left.GripRotation*Vector3.up;
             Origin=left.Contact+normal*.018f;
-            if(assist!=null && assist(Origin,normal,range,out var snapped,out int tree)){Target=snapped;AssistTree=tree;}
-            else
-            {
-                AssistTree=-1;
-                var ray=new Ray(Origin,normal);
-                var ground=new Plane(arena.up,arena.position);
-                if(!ground.Raycast(ray,out float distance) || distance<.04f || distance>range){Reset();return;}
-                var target=ray.GetPoint(distance);var local=arena.InverseTransformPoint(target);
-                if(Mathf.Abs(local.x)>5.5f || local.z<1.6f || local.z>12){Reset();return;}
-                Target=target;
-            }
+            var ray=new Ray(Origin,normal);
+            // The board's ground (heights, 2026-12-05): the top of the tile the palm points at; the plane y 0 without Ground.
+            if(!EmberdeepHexBoard.RayToGround(ray,arena,Ground,out float distance) || distance<.04f || distance>range){Reset();return;}
+            var target=ray.GetPoint(distance);var local=arena.InverseTransformPoint(target);
+            if(Mathf.Abs(local.x)>5.5f || local.z<1.6f || local.z>12){Reset();return;}
+            Target=target;
             Aiming=true;
+            if (castButton.HasValue)
+            {
+                if (castButton.Value && !Casting) Presses++;
+                Casting=castButton.Value;
+                pressed=false; sinceTouch=pressedFor=0;
+                return;
+            }
             bool touching=Touching(left,rightTips,validTips,pressed);
             if(touching){if(!pressed){pressed=true;pressedFor=0;Presses++;}sinceTouch=0;}
             else sinceTouch+=dt;

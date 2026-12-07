@@ -40,7 +40,7 @@ namespace PhysicalAssembly
             var surface=Level.Workshop.Layout.Surface;
             if(surface && surface.gameObject.activeInHierarchy &&
                 Vector3.Dot(socket.Normal,Level.Course.WorkbenchFrame.up)<-.5f &&
-                Vector3.Distance(surface.ClosestPoint(socket.WorldPosition),socket.WorldPosition)<.003f) return false;
+                Vector3.Distance(surface.ClosestPoint(socket.WorldPosition),socket.WorldPosition)<.003f*Level.BuildingLayoutScale) return false;
             return true;
         }
         public bool Compatible(AssemblyPart source,AssemblyPart target)
@@ -79,7 +79,9 @@ namespace PhysicalAssembly
                     float targetScore=pointed?AimDistance(target,aim):float.PositiveInfinity;
                     if(pointed && (targetScore>1 || !Visible(target,aim,own))) continue;
                     AssemblySocket sourceChoice=null; float sourceScore=float.PositiveInfinity,nearest=float.PositiveInfinity;
-                    foreach(var source in selected.Sockets) {
+                    // Every free connection point of the carried group can make the connection, not only
+                    // those of the part in the hand.
+                    foreach(var member in moving) foreach(var source in member.Sockets) {
                         if(World.SocketOccupied(source) || source.Family!=target.Family) continue;
                         float distance=Vector3.Distance(source.WorldPosition,target.WorldPosition);
                         if(!pointed && distance>World.SocketDistance) continue;

@@ -20,6 +20,18 @@ MonoBehaviour:
     m_ReadOnly: 1
     m_SerializedLabels: []
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: c22bfd1e0a0cde349bf6738217324e8f
+    m_Address: Assets/ShadowWorkshop/PicoFinal/Localization/Tables/ShapeOfMemory
+      Book Shared Data.asset
+    m_ReadOnly: 1
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: ceb2f0f2cb84deb41b749761abf4f821
+    m_Address: Assets/ShadowWorkshop/PicoFinal/Localization/Tables/ShapeOfMemory
+      UI Shared Data.asset
+    m_ReadOnly: 1
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: daa425b726f67db45b20035db118080f
     m_Address: Assets/FireRescue/Localization/Tables/EmberdeepUI Shared Data.asset
     m_ReadOnly: 1

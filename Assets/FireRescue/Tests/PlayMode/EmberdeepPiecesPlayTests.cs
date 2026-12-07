@@ -12,9 +12,11 @@ using UnityEngine.TestTools;
 namespace FireRescue.Tests
 {
     // LoopSpec §5-§6 (workstream L3) in the fireground: the time-stopped Plan look and its flood back, the tray and the
-    // placement ghost, a tower's rain, the excavator's line and trench, and the plane run. Headset test 3: towers pinched
-    // and grabbed from the tray by synthetic tracked hands (hover highlight first), an excavator's draw vs a pinch, and the
-    // tower tip (flat, tilted, right water hand, zh-Hans; off the bell). Writes seated-eye captures to Logs/EmberdeepPieces/.
+    // placement ghost in the middle of a tile (ember-towers3 2026-12-05), a tower's rain, tower v2 on the real TOWER HILL.
+    // Headset test 3: towers pinched and grabbed from the tray by synthetic tracked hands (hover highlight first), and the
+    // tower tip (flat, tilted, right water hand, zh-Hans; off the bell). Item 10: letting go (where the ghost was, no
+    // re-take); item 17 / 15: nothing behind the level select, the shop or the outcome. Writes seated-eye captures to
+    // Logs/EmberdeepPieces/ (towers3/: the tile-centre placement on three real levels, seat and top-down).
     public sealed class EmberdeepPiecesPlayTests
     {
         const string Output="Logs/EmberdeepPieces";
@@ -32,6 +34,7 @@ namespace FireRescue.Tests
             }
             finally{camera.transform.rotation=rotation;camera.fieldOfView=priorFov;camera.targetTexture=prior;RenderTexture.active=active;target.Release();Object.Destroy(target);Object.Destroy(texture);}
         }
+        static float Flat(Vector3 a,Vector3 b)=>new Vector2(a.x-b.x,a.z-b.z).magnitude;
         static IEnumerator Wait(float seconds){float until=Time.realtimeSinceStartup+seconds;while(Time.realtimeSinceStartup<until)yield return null;}
         static void Clear(FireRun run){foreach(var a in run.Animals)run.ApplyAnimalWater(a.Position,100,.6f);foreach(var t in run.Trees)if(t.State==TreeState.Burning)run.ApplyWater(t.Position,1000,.1f);run.ApplyWater(Vector3.zero,10000,100);}
         // Clears levels until the given incident is laid out in Plan (keyed by IncidentIndex, never Stage).
@@ -86,10 +89,12 @@ namespace FireRescue.Tests
             if(game)game.ClearScriptPieceHands();
             PlayerPrefs.Save();EmberdeepWaterHand.Reload();hints=null;towerTip=-2;tilted=null;
         }
-        int FreeSquare(int piece,System.Func<int,bool> also=null)
+        // A free spot (tile centre) for the piece, the condition's first if one passes it, else any free one.
+        int FreeSpot(int piece,System.Func<int,bool> also=null)
         {
-            var run=game.Run;
-            return Enumerable.Range(0,run.Squares.Length).First(s=>run.CanPlace(piece,s)==FirePlaceBlock.None && (also==null || also(s)));
+            var run=game.Run;var free=Enumerable.Range(0,run.Spots.Length).Where(s=>run.CanPlace(piece,s)==FirePlaceBlock.None).ToArray();
+            Assert.IsNotEmpty(free,"a free spot");
+            return also==null?free[0]:free.Where(also).DefaultIfEmpty(free[0]).First();
         }
         // The real start: strike the bell, then the 3 s countdown runs out in the game's own Update (which is what starts
         // the fireground's sim clock).
@@ -106,7 +111,7 @@ namespace FireRescue.Tests
             yield return Load(2);
             var run=game.Run;var look=game.PlanLook;var flames=Flames(game);
             Assert.AreEqual(FirePhase.Preparing,run.Phase);Assert.True(look.Planning);
-            Assert.AreEqual(1,Shader.GetGlobalFloat(EmberdeepPlanLook.GradeId),1e-4f,"Whitish grade on the board");
+            Assert.That(Shader.GetGlobalFloat(EmberdeepPlanLook.GradeId),Is.InRange(.01f,.2f),"Preparation keeps most of the board colour");
             Assert.AreEqual(1,Shader.GetGlobalFloat(EmberdeepPlanLook.ClockOnId));
             Assert.True(game.Effects.Frozen);Assert.True(flames.isPaused,"Fire frozen mid-motion");Assert.Greater(game.Effects.VisibleFlames,30,"Warmed up, not empty");
             float clock=Shader.GetGlobalFloat(EmberdeepPlanLook.ClockId),env=game.EnvironmentVfx.Clock;int count=game.Effects.VisibleFlames;
@@ -135,7 +140,7 @@ namespace FireRescue.Tests
             Assert.Zero(Shader.GetGlobalFloat(EmberdeepPlanLook.ClockOnId));Assert.Zero(Shader.GetGlobalFloat(EmberdeepPlanLook.GradeId));
         }
 
-        [UnityTest] public IEnumerator TrayBesideTheBoardOnTheFreeHandSideAndAGhostOnTheDropSquare()
+        [UnityTest] public IEnumerator TrayBesideTheBoardOnTheFreeHandSideAndAGhostOnTheDropTile()
         {
             yield return Load(2);
             var run=game.Run;var view=game.PieceView;var hud=game.RimHud;
@@ -168,28 +173,39 @@ namespace FireRescue.Tests
             Debug.Log($"EMBERDEEP_TRAY_REACH centre={centre:0.000} palm-to-farthest-piece={reach:0.000} piece={farthest}");
             Assert.Less(reach,.6f,$"Palm {reach:0.00} m from the free shoulder to grasp tray piece {farthest} (tray centre {centre:0.00} m)");
             Assert.False(game.RayAllowed,"No ray in Plan: pieces go by hand");
-            // Carry a tower over a free square: a valid ghost with the rain radius.
-            int square=FreeSquare(0,s=>run.Squares[s].z>4 && Mathf.Abs(run.Squares[s].x)<3);
-            Assert.True(game.CarryPiece(0,game.SquareWorld(square)));yield return null;
-            Assert.AreEqual(square,game.GhostSquare);Assert.True(view.GhostVisible);Assert.True(view.GhostValid);
+            // Carry a tower over a free spot: a valid ghost in the middle of that tile, with the rain radius.
+            int square=FreeSpot(0,s=>run.Spots[s].z>4);
+            Assert.True(game.CarryPiece(0,game.SpotWorld(square)));yield return null;
+            Assert.AreEqual(square,game.GhostSpot);Assert.True(view.GhostVisible);Assert.True(view.GhostValid);
             Assert.AreEqual(run.TowerRadius,view.RingRadius,1e-4f);
-            Assert.AreEqual(view.Ghost.localPosition.x,run.Squares[square].x,.01f);
+            Assert.AreEqual(run.Spots[square].x,view.Ghost.localPosition.x,.01f,"In the middle of the tile");Assert.AreEqual(run.Spots[square].z,view.Ghost.localPosition.z,.01f);
             Capture(game,"2-TrayAndGhost",46,22);
-            // Over a burning square (its grass alight): red ghost, and it won't go down there.
-            var patch=run.Grass.First();int burning=run.NearestSquare(patch.Position);patch.State=TreeState.Burning;patch.Heat=10;
-            game.MoveCarried(game.SquareWorld(burning));yield return null;
+            // Over a tree's tile: no spot. A red ghost on that tile, no rain ring, and it won't go down there.
+            int treeTile=System.Array.FindIndex(run.Board.Tiles,t=>!t.Border && t.Kind==HexTileKind.Tree);
+            game.MoveCarried(game.TileWorld(treeTile));yield return null;
+            Assert.AreEqual(-1,game.GhostSpot);Assert.AreEqual(treeTile,game.GhostTile);Assert.AreEqual(FirePlaceBlock.NoSpot,game.GhostBlock);
+            Assert.True(view.GhostVisible);Assert.False(view.GhostValid);Assert.Zero(view.RingRadius,"No rain ring where no tower goes");
+            Assert.AreEqual(run.Board.Tiles[treeTile].Position.x,view.Ghost.localPosition.x,.01f);
+            Capture(game,"2a-GhostOnATree",46,10);
+            Assert.False(game.DropCarried(),"Never on a tree");Assert.False(run.Pieces[0].Placed,"Back to the tray");
+            // Over a burning spot (a sheep on fire standing on it): red ghost, and it won't go down there.
+            Assert.True(game.CarryPiece(0,game.SpotWorld(square)));
+            int burning=FreeSpot(0,s=>s!=square);
+            var sheep=run.Animals[0];var home=sheep.Position;sheep.Position=run.Spots[burning];sheep.OnFire=true;
+            game.MoveCarried(game.SpotWorld(burning));yield return null;
             Assert.AreEqual(FirePlaceBlock.Burning,game.GhostBlock);Assert.False(view.GhostValid);
             Capture(game,"2b-GhostOnFire",46,10);
-            Assert.False(game.DropCarried(),"Not on a burning square");Assert.False(run.Pieces[0].Placed,"Back to the tray");
-            patch.State=TreeState.Safe;patch.Heat=0;
-            // Down on the free square; in Plan it can be picked up again and moved.
-            Assert.True(game.CarryPiece(0,game.SquareWorld(square)));Assert.True(game.DropCarried());yield return null;
-            Assert.AreEqual(square,run.Pieces[0].Square);Assert.AreEqual(run.Squares[square].x,view.Piece(0).localPosition.x,.01f);
+            Assert.False(game.DropCarried(),"Not on a burning spot");Assert.False(run.Pieces[0].Placed,"Back to the tray");
+            sheep.Position=home;sheep.OnFire=false;
+            // Down on the free spot; in Plan it can be picked up again and moved.
+            Assert.True(game.CarryPiece(0,game.SpotWorld(square)));Assert.True(game.DropCarried());yield return null;
+            Assert.AreEqual(square,run.Pieces[0].Spot);Assert.AreEqual(run.Spots[square].x,view.Piece(0).localPosition.x,.01f);
+            Assert.AreEqual(run.Spots[square].y,view.Piece(0).localPosition.y,.001f,"On its tile's top: one tile, one height");
             // Regression: the set-down sound moves its own voice, never the board pieces' root.
             Assert.AreEqual(Vector3.zero,view.transform.localPosition);Assert.AreEqual(Quaternion.identity,view.transform.localRotation);
             Assert.That(Vector3.Distance(view.Tray.position,game.Arena.TransformPoint(EmberdeepPieceView.TrayCentre(hud.Board,EmberdeepPieceView.PumpSideNow))),Is.LessThan(.001f));
-            int other=FreeSquare(0,s=>s!=square);
-            Assert.True(game.CarryPiece(0,game.SquareWorld(other)));Assert.True(game.DropCarried());Assert.AreEqual(other,run.Pieces[0].Square);
+            int other=FreeSpot(0,s=>s!=square);
+            Assert.True(game.CarryPiece(0,game.SpotWorld(other)));Assert.True(game.DropCarried());Assert.AreEqual(other,run.Pieces[0].Spot);
             // Right water hand: the tray stays where it is (centred); the pump goes to the left.
             var leftHandTray=tray;
             EmberdeepWaterHand.Set(false);yield return null;yield return null;
@@ -204,64 +220,202 @@ namespace FireRescue.Tests
         {
             yield return Load(2);
             var run=game.Run;
-            int square=FreeSquare(0,s=>Mathf.Abs(run.Squares[s].x)<3 && run.Trees.Any(t=>t.State==TreeState.Burning && Vector3.Distance(t.Position,new Vector3(run.Squares[s].x,.7f,run.Squares[s].z))<run.TowerRadius*.8f));
-            Assert.True(game.CarryPiece(0,game.SquareWorld(square)));Assert.True(game.DropCarried());
-            yield return Wait(.3f);Assert.False(run.Pieces[0].Raining,"Time is stopped in Plan");
+            // Ahead of the fire (tower v2): fire in its radius, none next to it.
+            int square=FreeSpot(0,s=>run.TowerRiskAt(s)!=TowerRisk.Doomed
+                && run.Trees.Any(t=>t.State==TreeState.Burning && FireRun.InRain(run.Spots[s],t.Position,run.TowerRadius*.95f)));
+            Assert.True(game.CarryPiece(0,game.SpotWorld(square)));Assert.True(game.DropCarried());
+            yield return Wait(.3f);Assert.False(run.Pieces[0].Raining || run.Pieces[0].Winding,"Time is stopped in Plan");
             yield return StartFight();
-            for(int i=0;i<30 && !run.Pieces[0].Raining;i++)yield return null;
+            // The wind-up first: it creaks and shakes, then rains.
+            for(float until=Time.realtimeSinceStartup+.4f;Time.realtimeSinceStartup<until && !run.Pieces[0].Winding;)yield return null;
+            Assert.True(run.Pieces[0].Winding);Assert.AreEqual(1,game.PieceView.TowerCreaks);
+            yield return null;Assert.Greater(game.PieceView.TowerLean(0),.1f,"it shakes through the wind-up");
+            for(float until=Time.realtimeSinceStartup+2;Time.realtimeSinceStartup<until && !run.Pieces[0].Raining;)yield return null;
             Assert.True(run.Pieces[0].Raining);Assert.AreEqual(1,game.PieceView.TowerRains);
             yield return null; // the view draws before the sim ticks within a frame
             Assert.True(game.PieceView.Piece(0).Find("Tower rain").gameObject.activeSelf,"The shower shows");
             yield return Wait(1.2f);
             Capture(game,"3-TowerRain");
             yield return Wait(EmberdeepPieceTuning.TowerSeconds);
-            Assert.False(run.Pieces[0].Raining);Assert.True(run.Pieces[0].Used);
+            Assert.False(run.Pieces[0].Raining);Assert.True(run.Pieces[0].Used);Assert.False(run.Pieces[0].Destroyed,"ahead of the fire it stands");
         }
 
-        [UnityTest] public IEnumerator ExcavatorDrawsItsLineAndDigsATrench()
+        // ---- Tower v2 (owner 2026-12-04, D3) on the real TOWER HILL -------------------------------------------------------
+        // Real levels, not the generated grid: clears the palm and pump levels to TOWER HILL's Plan.
+        IEnumerator LoadTowerHill()
         {
-            yield return Load(3);
-            var run=game.Run;int excavator=System.Array.FindIndex(run.Pieces,p=>p.Kind==FirePieceKind.Excavator);
-            // Down the left side ring of squares, front to back (no grass there, and the seated eye sees past the outer
-            // column), then one square in behind the back row.
-            int start=0,end=(run.SquareRows-1)*run.SquareColumns;
-            for(int s=start;s<=end;s+=run.SquareColumns)Assert.False(run.SquareBurning(s) || run.SquareTaken(s,excavator),"A free side ring");
-            Assert.True(game.CarryPiece(excavator,game.SquareWorld(start)));Assert.True(game.DropCarried());
-            Assert.True(game.DrawLine(excavator,end,end+1));int drawn=run.Pieces[excavator].Line.Count;Assert.AreEqual(run.SquareRows,drawn);
-            yield return null;Assert.AreEqual(drawn,game.PieceView.LineMarks,"Its planned line is on the board");
-            Capture(game,"4-ExcavatorLine");
-            yield return StartFight();
-            yield return Wait(2.7f);
-            Assert.GreaterOrEqual(run.Pieces[excavator].Driven,2,"About a square a second");Assert.GreaterOrEqual(game.PieceView.TrenchPieces,3);
-            Capture(game,"4b-Trench");
+            KeepPrefs();
+            EmberdeepSession.NewExpedition();AdvanceToIncident(EmberdeepSession.Run,1);
+            Assert.AreEqual("TOWER HILL",FireRun.LevelNames[EmberdeepSession.Run.Stage]);
+            yield return OpenFireground();
+        }
+        // Any campaign level straight into its Plan (the bot's way: Stage set, the level laid out), for the captures.
+        IEnumerator LoadStage(int stage)
+        {
+            KeepPrefs();
+            EmberdeepSession.NewExpedition();var run=EmberdeepSession.Run;
+            typeof(FireRun).GetProperty("Stage").SetValue(run,stage);Assert.True(run.StartStage(true));
+            Assert.AreEqual(FirePhase.Preparing,run.Phase);
+            yield return OpenFireground();
+        }
+        void KeepPrefs()
+        {
+            hints=Moves.Select(m=>PlayerPrefs.GetInt(EmberdeepFirstHints.Key(m),-1)).ToArray();
+            foreach(var m in Moves)PlayerPrefs.SetInt(EmberdeepFirstHints.Key(m),99);
+            towerTip=PlayerPrefs.GetInt(EmberdeepTowerTip.Key,-1);PlayerPrefs.SetInt(EmberdeepTowerTip.Key,1);
+            tilted=EmberdeepPlayArea.Tilted;if(tilted.Value)EmberdeepPlayArea.SetTilted(false);
+            waterHand=PlayerPrefs.GetInt(EmberdeepWaterHand.PrefsKey,-1);EmberdeepWaterHand.Set(true);
+        }
+        IEnumerator OpenFireground()
+        {
+#if UNITY_EDITOR
+            yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/FireRescue/Scenes/"+EmberdeepSession.FireScene+".unity",new LoadSceneParameters(LoadSceneMode.Single));
+#else
+            yield return SceneManager.LoadSceneAsync(EmberdeepSession.FireScene);
+#endif
+            yield return null;yield return null;
+            game=Object.FindFirstObjectByType<FireRescueGame>();game.SendMessage("OnApplicationFocus",true);
+            yield return Wait(.6f);
+            // A level's Plan intro (TOWER HILL: the spirit's tower lines, grey-out) waits for its clips; let it finish or skip.
+            for(float until=Time.realtimeSinceStartup+20;Time.realtimeSinceStartup<until && game.IntroPlaying;)yield return null;
+            Assert.NotNull(game.PieceView);Assert.False(game.IntroPlaying);
+            // The PLAN card stands at the top of the view (round 3); the tower tip shows after its first seconds.
+            yield return Wait(EmberdeepPlanBanner.BigSeconds+.3f);
+        }
+        const string TowerCaptures="Logs/EmberdeepPieces/towers3";
+        // A close look at a spot from the seat (the eye stays; it turns toward the spot), and the seat view.
+        void CaptureSpot(string name,int spot,float fov=48,float above=1.2f)
+        {
+            var at=game.Arena.TransformPoint(game.Run.Spots[spot]+Vector3.up*above);var eye=game.Player.ViewCamera.transform.position;
+            Capture(game,"towers3/"+name,look:Quaternion.LookRotation(at-eye,Vector3.up),fov:fov);
+        }
+        // Straight down over the board (the field and its rim), as the level captures do.
+        void CaptureAbove(string name)
+        {
+            var camera=game.Player.ViewCamera;var t=camera.transform;var position=t.position;var rotation=t.rotation;
+            try
+            {
+                t.SetPositionAndRotation(game.Arena.TransformPoint(new Vector3(0,22,5.4f)),Quaternion.LookRotation(-game.Arena.up,game.Arena.forward));
+                Capture(game,"towers3/"+name,0,0,40,t.rotation);
+            }
+            finally{t.SetPositionAndRotation(position,rotation);}
         }
 
-        [UnityTest] public IEnumerator PlaneIsEarnedThenFliesTheLineAndDropsOnTheStrip()
+        [UnityTest] public IEnumerator TowerGhostWarnsRedAndAmberThenATowerInTheFireBurnsDownToAStump()
         {
-            yield return Load(4);
-            var run=game.Run;var hud=game.RimHud;
-            Assert.True(run.PlaneEarnable);yield return null;Assert.True(hud.PlaneAvailable);Assert.True(hud.PlaneVisible,"The rim ring shows the plane is earnable");
+            yield return LoadTowerHill();Directory.CreateDirectory(TowerCaptures);
+            var run=game.Run;var view=game.PieceView;var readout=game.TreeReadout;
+            Assert.AreEqual(FirePhase.Preparing,run.Phase);Assert.AreEqual(1,run.Pieces.Length);
+            var level=EmberdeepLevels.For(run.Stage);int hint=run.SpotAt(level.TowerHints[0]);
+            // A spot beside a fire (the nearest to the hint): red, with the broken-tower pin. Still placeable.
+            int red=Enumerable.Range(0,run.Spots.Length).Where(s=>run.CanPlace(0,s)==FirePlaceBlock.None && run.TowerRiskAt(s)==TowerRisk.Doomed)
+                .OrderBy(s=>Vector3.Distance(run.Spots[s],run.Spots[hint])).First();
+            Assert.True(game.CarryPiece(0,game.SpotWorld(red)));yield return null;yield return null;
+            Assert.AreEqual(red,game.GhostSpot);Assert.AreEqual(TowerRisk.Doomed,game.GhostRisk);Assert.True(view.GhostValid,"red warns, it doesn't block");
+            Assert.AreEqual(TowerRisk.Doomed,view.GhostRisk);Assert.AreEqual(TowerRisk.Doomed,readout.PreviewShown,"the broken-tower pin");
+            CaptureSpot("1-ghost-red",red);Capture(game,"towers3/1b-ghost-red-seat",46,18);
+            // One a catch away (amber): a neighbouring tile sits next to the fire.
+            int amber=Enumerable.Range(0,run.Spots.Length).Where(s=>run.CanPlace(0,s)==FirePlaceBlock.None && run.TowerRiskAt(s)==TowerRisk.AtRisk)
+                .OrderBy(s=>Vector3.Distance(run.Spots[s],run.Spots[hint])).First();
+            game.MoveCarried(game.SpotWorld(amber));yield return null;yield return null;
+            Assert.AreEqual(TowerRisk.AtRisk,game.GhostRisk);Assert.AreEqual(TowerRisk.AtRisk,readout.PreviewShown);
+            CaptureSpot("2-ghost-amber",amber);
+            // A safe spot (if the board has one; TOWER HILL's fires reach every spot within two tiles): the plain ghost, no pin.
+            int safe=Enumerable.Range(0,run.Spots.Length).Where(s=>run.CanPlace(0,s)==FirePlaceBlock.None && run.TowerRiskAt(s)==TowerRisk.Safe).DefaultIfEmpty(-1).First();
+            if(safe>=0)
+            {
+                game.MoveCarried(game.SpotWorld(safe));yield return null;yield return null;
+                Assert.AreEqual(TowerRisk.Safe,game.GhostRisk);Assert.AreEqual(TowerRisk.Safe,readout.PreviewShown);
+            }
+            // Down in the fire anyway.
+            game.MoveCarried(game.SpotWorld(red));yield return null;Assert.True(game.DropCarried());yield return null;
+            Assert.AreEqual(TowerRisk.Safe,readout.PreviewShown,"no pin once it is down");
             yield return StartFight();
-            Assert.False(game.PieceView.PlaneToken.gameObject.activeSelf,"Not yet earned");
-            run.ChargePlaneForTest();yield return null;yield return null;
-            Assert.True(hud.PlaneReady);Assert.True(game.PieceView.PlaneToken.gameObject.activeSelf,"The token appears in the tray");
-            // A marker on a middle square; the line runs across the board (wrist yaw 90 = along +x).
-            int square=1*run.SquareColumns+run.SquareColumns/2;
-            Assert.True(game.CarryPiece(EmberdeepPieceView.PlaneId,game.SquareWorld(square)));game.MoveCarried(game.SquareWorld(square),90);yield return null;
-            Assert.True(game.PieceView.GhostValid);
-            Capture(game,"5a-PlaneMarker");
-            Assert.True(game.DropCarried());Assert.AreEqual(FireRun.PlaneStage.Marked,run.PlaneState);yield return null;Assert.Zero(hud.PlaneCharge01,"The ring empties: the plane is out");
-            var marker=run.Squares[square];
-            var inStrip=run.Trees.Where(t=>Mathf.Abs(t.Position.z-marker.z)<=EmberdeepPieceTuning.PlaneHalfWidth && t.State==TreeState.Burning).ToArray();
-            Assert.IsNotEmpty(inStrip);
-            yield return Wait(EmberdeepPieceTuning.PlaneDelaySeconds+.1f);
-            Assert.AreEqual(FireRun.PlaneStage.Flying,run.PlaneState);Assert.AreEqual(1,game.PieceView.PlaneRuns);
-            // Capture as it crosses the middle of the board.
-            for(int i=0;i<200 && run.PlaneState==FireRun.PlaneStage.Flying && run.PlaneHead<-.5f;i++)yield return null;
-            Assert.True(game.PieceView.Bomber.gameObject.activeSelf);
-            Capture(game,"5-PlaneRun",40);
-            for(int i=0;i<400 && run.PlaneState!=FireRun.PlaneStage.None;i++)yield return null;
-            Assert.True(inStrip.All(t=>t.State!=TreeState.Burning),"Everything alight under the strip is out");
+            var p=run.Pieces[0];
+            // It creaks and burns at once; the pin and bar show its health.
+            for(float until=Time.realtimeSinceStartup+1;Time.realtimeSinceStartup<until && p.Health>.55f;)yield return null;
+            Assert.True(p.Damaged);Assert.Greater(p.Burners,0);yield return null;
+            Assert.AreEqual(1,readout.TowerPins);Assert.AreEqual(p.Health,readout.TowerBarOf(0),.1f);
+            CaptureSpot("3-damaged-bar",red);
+            for(float until=Time.realtimeSinceStartup+3;Time.realtimeSinceStartup<until && !p.Destroyed;)yield return null;
+            Assert.True(p.Destroyed);Assert.LessOrEqual(p.RainedSeconds,.2f*EmberdeepPieceTuning.TowerSeconds+.05f,"a sliver of rain at most");
+            Assert.AreEqual(1,view.TowerFalls);
+            // The collapse runs on the view's clock (frame steps clamped to .1 s): an unfocused editor at a few fps takes longer.
+            for(float until=Time.realtimeSinceStartup+6;Time.realtimeSinceStartup<until && !view.StumpShown(0);)yield return null;
+            Assert.True(view.StumpShown(0));Assert.False(view.StandingShown(0));
+            Assert.False(run.Pieces[0].Raining);Assert.False(view.Piece(0).Find("Tower rain").gameObject.activeSelf,"no shower over a stump");
+            CaptureSpot("4-stump",red,40,.4f);Capture(game,"towers3/4b-stump-seat",46,18);
+            // Its grey cracked pin goes after a moment; the stump stays and can't be taken.
+            yield return Wait(EmberdeepTreeReadout.FallenPinSeconds+.2f);Assert.Zero(readout.TowerPins);
+            Assert.True(view.StumpShown(0));Assert.False(run.CanLift(0));Assert.AreEqual(FirePlaceBlock.Spent,run.CanPlace(0,red));
+        }
+
+        [UnityTest] public IEnumerator TowerPlacedAheadOfTheFireRainsItsFullShower()
+        {
+            yield return LoadTowerHill();Directory.CreateDirectory(TowerCaptures);
+            var run=game.Run;var view=game.PieceView;
+            var level=EmberdeepLevels.For(run.Stage);int hint=run.SpotAt(level.TowerHints[0]);
+            Assert.GreaterOrEqual(hint,0,"the hint is a spot");Assert.AreNotEqual(TowerRisk.Doomed,run.TowerRiskAt(hint));
+            Assert.True(game.CarryPiece(0,game.SpotWorld(hint)));Assert.True(game.DropCarried());
+            yield return StartFight();
+            var p=run.Pieces[0];
+            for(float until=Time.realtimeSinceStartup+2;Time.realtimeSinceStartup<until && !p.Raining;)yield return null;
+            Assert.True(p.Raining,"after the wind-up it rains");
+            yield return Wait(1.3f);
+            CaptureSpot("5-defensive-rain",hint,60,.9f);Capture(game,"towers3/5b-defensive-rain-seat",46,18);
+            for(float until=Time.realtimeSinceStartup+EmberdeepPieceTuning.TowerSeconds+1;Time.realtimeSinceStartup<until && p.Raining;)yield return null;
+            Assert.False(p.Raining);Assert.False(p.Destroyed);Assert.AreEqual(EmberdeepPieceTuning.TowerSeconds,p.RainedSeconds,.02f,"the full shower");
+            Assert.AreEqual(1,p.Health,"fire never reached it");Assert.True(view.StandingShown(0));Assert.False(view.StumpShown(0));
+        }
+
+        // ember-towers3 (2026-12-05): the new placement on three real levels, from the seat and from above. The ghost over the
+        // level's first hint tile (in the middle of the tile, rain ring, tile outline), a refused tree tile next to it (red),
+        // then every hint set down. Logs/EmberdeepPieces/towers3/<level>-*.png and spots.txt (the hand-over's captures).
+        [UnityTest] public IEnumerator CaptureTowerPlacementOnRealLevels([Values(2,4,9)] int stage)
+        {
+            yield return LoadStage(stage);Directory.CreateDirectory(TowerCaptures);
+            var run=game.Run;var view=game.PieceView;var level=run.Level;string name=level.Id;
+            Assert.AreEqual(level.TowerHints.Length,run.PieceSet.Towers);
+            int hint=run.SpotAt(level.TowerHints[0]);Assert.GreaterOrEqual(hint,0,name+": the hint is a spot");
+            Assert.True(game.CarryPiece(0,game.SpotWorld(hint)));yield return null;yield return null;
+            Assert.True(view.GhostValid,name);Assert.AreEqual(run.TowerRadius,view.RingRadius,1e-4f);
+            Capture(game,"towers3/"+name+"-1-ghost-seat",46,0);CaptureAbove(name+"-1-ghost-top");CaptureSpot(name+"-1-ghost-close",hint,40,.8f);
+            // A tree tile beside the hint: red, refused.
+            var spotTile=run.Board.Tiles[run.SpotTile(hint)];int tree=-1;float best=float.MaxValue;
+            for(int i=0;i<run.Board.Tiles.Length;i++)
+            {
+                var t=run.Board.Tiles[i];if(t.Border || t.Kind!=HexTileKind.Tree)continue;
+                float d=Vector3.Distance(t.Position,spotTile.Position);if(d<best){best=d;tree=i;}
+            }
+            if(tree>=0)
+            {
+                game.MoveCarried(game.TileWorld(tree));yield return null;yield return null;
+                Assert.False(view.GhostValid,name+": a tree tile");Assert.AreEqual(tree,game.GhostTile);
+                Capture(game,"towers3/"+name+"-2-refused-tree-seat",46,0);CaptureSpot(name+"-2-refused-tree-close",hint,44,.8f);
+            }
+            game.MoveCarried(game.SpotWorld(hint));Assert.True(game.DropCarried(),name);
+            for(int i=1;i<level.TowerHints.Length;i++)
+            {
+                int s=run.SpotAt(level.TowerHints[i]);Assert.True(game.CarryPiece(i,game.SpotWorld(s)));Assert.True(game.DropCarried(),name+" hint "+i);
+            }
+            yield return null;yield return null;
+            Capture(game,"towers3/"+name+"-3-placed-seat",46,0);CaptureAbove(name+"-3-placed-top");
+            int field=0;for(int s=0;s<run.Spots.Length;s++)if(!run.Board.Tiles[run.SpotTile(s)].Border)field++;
+            // The rim decor (rim growth, lanterns, the grove's trees) stands on border lawn tile centres. Round 3: never on a spot
+            // touching the field, and a spot it does stand on (two rings out) takes no tower (FireRun.BlockTiles).
+            var decorOn=new List<string>();int blocked=0;
+            void Check(string what,Vector3 at)
+            {
+                int s=run.SpotUnder(at);if(s<0 || Flat(at,run.Spots[s])>=.05f)return;
+                if(run.SpotNeighbours(s).Length>0)decorOn.Add(what+" beside the field");
+                else if(run.CanPlace(0,s)!=FirePlaceBlock.Occupied)decorOn.Add(what+" on an open spot");
+                else blocked++;
+            }
+            if(game.BoardFit)foreach(var d in game.BoardFit.PlacedAt)Check("decor "+d,new Vector3(d.x,0,d.y));
+            var grove=game.Arena.Find("Decorative healthy rim grove");
+            if(grove)foreach(Transform t in grove)if(t.gameObject.activeSelf)Check("grove "+t.name,t.localPosition);
+            File.AppendAllLines(TowerCaptures+"/spots.txt",new[]{$"{name}: {run.Spots.Length} spots ({field} in the field), hints {string.Join(" ",level.TowerHints)} -> spots {string.Join(" ",level.TowerHints.Select(h=>run.SpotAt(h)))}, risk at Plan {string.Join(" ",level.TowerHints.Select(h=>run.TowerRiskAt(run.SpotAt(h))))}; decor on spots: {(decorOn.Count==0?"none":string.Join(", ",decorOn))}"});
+            CollectionAssert.IsEmpty(decorOn,name+": no rim decor beside the field, and a decor tile takes no tower ("+blocked+" blocked)");
         }
 
         // ---- Headset test 3: pinch / grab by hand, the hover highlight, the tower tip ------------------------------------
@@ -288,8 +442,8 @@ namespace FireRescue.Tests
         // The free hand (the water hand is LEFT in these tests).
         const int Free=1;
         void Hands(EmberdeepPieceGrasp.Hand free)=>game.SetScriptPieceHands(NoHand,free);
-        // A pinch or palm anchor that hangs the carried piece's base over a square.
-        Vector3 Over(int square,float lift=2.2f)=>game.Arena.TransformPoint(game.Run.Squares[square]+Vector3.up*lift);
+        // A pinch or palm anchor that hangs the carried piece's base over a spot.
+        Vector3 Over(int square,float lift=2.2f)=>game.Arena.TransformPoint(game.Run.Spots[square]+Vector3.up*lift);
         // Seated eye turned toward the tray (yaw), for the hover captures.
         float TrayYaw(){var d=game.Arena.InverseTransformPoint(game.PieceView.Tray.position)-game.Arena.InverseTransformPoint(game.Player.ViewCamera.transform.position);return Mathf.Atan2(d.x,d.z)*Mathf.Rad2Deg;}
         float TrayPitch(){var d=game.Arena.InverseTransformPoint(game.PieceView.Tray.position)-game.Arena.InverseTransformPoint(game.Player.ViewCamera.transform.position);return Mathf.Atan2(-d.y,new Vector2(d.x,d.z).magnitude)*Mathf.Rad2Deg;}
@@ -301,11 +455,11 @@ namespace FireRescue.Tests
             Capture(game,name,0,0,fov,Quaternion.LookRotation(target-eye,Vector3.up));
         }
 
-        [UnityTest] public IEnumerator PinchATowerAtItsTopFromTheTrayAndSetItOnASquare()
+        [UnityTest] public IEnumerator PinchATowerAtItsTopFromTheTrayAndSetItOnATile()
         {
             yield return Load(2);
             var run=game.Run;var view=game.PieceView;Assert.AreEqual(FirePieceKind.Tower,run.Pieces[0].Kind);
-            int square=FreeSquare(0,s=>run.Squares[s].z>4 && Mathf.Abs(run.Squares[s].x)<3);
+            int square=FreeSpot(0,s=>run.Spots[s].z>4);
             var box=game.PieceBox(0);var top=box.Center+game.Arena.up*(box.Extents.y-.008f); // the tank, under the cap
             // Thumb and index open around the tank: the hover highlight marks the tower that a pinch would take.
             Hands(PinchAt(top,.055f));yield return Wait(.15f);
@@ -318,14 +472,14 @@ namespace FireRescue.Tests
             Assert.AreEqual(0,game.CarriedPiece);Assert.AreEqual(Free,game.CarryHand);Assert.AreEqual(EmberdeepPieceGrasp.Mode.Pinch,game.PieceGrasp.HeldMode(Free));
             Assert.True(game.PieceBlocksWater(Free),"A carrying hand never sprays");
             Assert.AreEqual(-1,view.HoverShown(Free),"No glow on a carried piece");
-            // Over the square: the ghost; tips apart: it goes down there.
+            // Over the spot: the ghost; tips apart: it goes down there.
             Hands(PinchAt(Over(square),.008f));yield return Wait(.35f);
-            Assert.AreEqual(square,game.GhostSquare);Assert.True(view.GhostValid);
+            Assert.AreEqual(square,game.GhostSpot);Assert.True(view.GhostValid);
             var held=game.Arena.InverseTransformPoint(view.Piece(0).position);
-            Assert.AreEqual(run.Squares[square].x,held.x,.15f,"The piece hangs from the fingers over the square");
+            Assert.AreEqual(run.Spots[square].x,held.x,.15f,"The piece hangs from the fingers over the spot");
             Capture(game,"6b-PinchCarry",46,10);
             Hands(PinchAt(Over(square),.06f));yield return null;yield return null;
-            Assert.AreEqual(square,run.Pieces[0].Square,"Set down where the ghost was");Assert.AreEqual(-1,game.CarriedPiece);
+            Assert.AreEqual(square,run.Pieces[0].Spot,"Set down where the ghost was");Assert.AreEqual(-1,game.CarriedPiece);
             Assert.True(game.PieceBlocksWater(Free),"The opening hand holds the water a moment");
             Assert.False(EmberdeepTowerTip.Needed,"A tower set down retires the tower tip");
             yield return Wait(FireRescueGame.ReleaseSpraySeconds+.1f);
@@ -333,11 +487,11 @@ namespace FireRescue.Tests
             Assert.False(game.PieceBlocksWater(Free),"Then the hand is free");
         }
 
-        [UnityTest] public IEnumerator GrabATowerFromTheSideOfTheTrayAndSetItOnASquare()
+        [UnityTest] public IEnumerator GrabATowerFromTheSideOfTheTrayAndSetItOnATile()
         {
             yield return Load(2);
             var run=game.Run;var view=game.PieceView;Assert.AreEqual(FirePieceKind.Tower,run.Pieces[1].Kind);
-            int square=FreeSquare(1,s=>run.Squares[s].z>4 && Mathf.Abs(run.Squares[s].x)<3);
+            int square=FreeSpot(1,s=>run.Spots[s].z>4);
             var box=game.PieceBox(1);
             // Open hand beside the outer tower: hovered (its neighbour isn't).
             Hands(Beside(box,.1f));yield return Wait(.15f);
@@ -350,11 +504,13 @@ namespace FireRescue.Tests
             Assert.True(game.PieceBlocksWater(Free));
             var fist=Beside(box,.7f);fist.Palm=Over(square,1.8f);
             Hands(fist);yield return Wait(.35f);
-            Assert.AreEqual(square,game.GhostSquare);Assert.True(view.GhostValid);
-            fist.Closure=.1f;Hands(fist);yield return null;yield return null;
-            Assert.AreEqual(square,run.Pieces[1].Square,"Open: set down");
-            // In Plan it comes back up the same way (a pinch on the placed tower's top).
-            yield return Wait(.1f);
+            Assert.AreEqual(square,game.GhostSpot);Assert.True(view.GhostValid);
+            // Item 10: a half-open hand (closure .3) still holds; .27 lets go.
+            fist.Closure=.3f;Hands(fist);yield return null;yield return null;Assert.AreEqual(1,game.CarriedPiece,"Half open: held");
+            fist.Closure=.27f;Hands(fist);yield return null;yield return null;
+            Assert.AreEqual(square,run.Pieces[1].Spot,"Open: set down");
+            // In Plan it comes back up the same way (a pinch on the placed tower's top), once the re-take guard has lifted.
+            yield return Wait(EmberdeepPieceGrasp.RetakeSeconds+.1f);
             var placed=game.PieceBox(1);var cap=placed.Center+game.Arena.up*(placed.Extents.y-.01f);
             Hands(PinchAt(cap,.055f));yield return Wait(.1f);Assert.AreEqual(1,game.PieceGrasp.Hover(Free),"A placed tower hovers in Plan");
             Hands(PinchAt(cap,.008f));yield return null;yield return null;
@@ -362,35 +518,72 @@ namespace FireRescue.Tests
             Hands(PinchAt(cap,.06f));yield return null;
         }
 
-        [UnityTest] public IEnumerator AFingertipOnAPlacedExcavatorDrawsAndAPinchLiftsIt()
+        // Item 10 (owner playtest 2026-12-05): letting go felt sticky. The tower goes where the ghost was DropLookBack before
+        // the hand opened, a curled-finger pinch lets go at 2.5 cm, and the hand that just let go can't take it straight back.
+        [UnityTest] public IEnumerator LettingGoDropsWhereTheGhostWasAndTheHandDoesNotTakeItStraightBack()
         {
-            yield return Load(3);
-            var run=game.Run;int excavator=System.Array.FindIndex(run.Pieces,p=>p.Kind==FirePieceKind.Excavator);
-            int start=0;Assert.True(game.CarryPiece(excavator,game.SquareWorld(start)));Assert.True(game.DropCarried());yield return null;
-            var box=game.PieceBox(excavator);var a=game.Arena;
-            // A point: index tip on the excavator, the rest curled, palm and thumb well back. It draws, it doesn't grab.
-            var palm=box.Center-a.forward*.1f+a.up*.03f;
-            var point=new EmberdeepPieceGrasp.Hand{Valid=true,Palm=palm,Closure=.6f};
-            point.SetTip(1,box.Center-a.forward*(box.Extents.z-.004f));point.SetTip(2,palm+a.forward*.02f-a.up*.02f);point.SetTip(0,palm+a.forward*.01f+a.right*.025f-a.up*.01f); // thumb tucked by the palm
-            Assert.True(point.Pointing);
-            Hands(point);yield return null;yield return null;
-            Assert.AreEqual(excavator,game.DrawingPiece,"A fingertip touch starts the line");Assert.AreEqual(-1,game.CarriedPiece);
-            Hands(NoHand);yield return Wait(.5f);Assert.AreEqual(-1,game.DrawingPiece);
-            // A pinch on its cab lifts it instead (Plan).
-            box=game.PieceBox(excavator);var cab=box.Center+a.up*(box.Extents.y*.6f);
-            Hands(PinchAt(cab,.055f));yield return Wait(.1f);Assert.AreEqual(excavator,game.PieceGrasp.Hover(Free));
-            Hands(PinchAt(cab,.008f));yield return null;yield return null;
-            Assert.AreEqual(excavator,game.CarriedPiece,"Pinched up");Assert.AreEqual(-1,game.DrawingPiece);
-            Hands(PinchAt(cab,.06f));yield return null;
+            yield return Load(2);
+            var run=game.Run;
+            int a=FreeSpot(0,s=>run.Spots[s].z>4),b=FreeSpot(0,s=>s!=a && Vector3.Distance(run.Spots[s],run.Spots[a])>2);
+            var box=game.PieceBox(0);var top=box.Center+game.Arena.up*(box.Extents.y-.008f);
+            Hands(PinchAt(top,.055f));yield return Wait(.1f);Hands(PinchAt(top,.008f));yield return null;yield return null;
+            Assert.AreEqual(0,game.CarriedPiece);
+            // Carried over A, low (the tower's foot just over the tile); then in one frame the hand swings to B as it opens:
+            // the tower lands on A, where the ghost was a moment before.
+            Hands(PinchAt(Over(a,1.75f),.008f));yield return Wait(.4f);Assert.AreEqual(a,game.GhostSpot);
+            Hands(PinchAt(Over(b,1.75f),.06f));yield return null;yield return null;
+            Assert.AreEqual(a,run.Pieces[0].Spot,"Dropped where the ghost was before the hand opened");Assert.AreEqual(a,game.LastDropSpot);
+            // Picked up again (after the guard) and let go over A again, by a relaxed pinch with curled fingers (closure .55):
+            // 2.4 cm apart still holds, 2.6 cm lets go.
+            yield return Wait(EmberdeepPieceGrasp.RetakeSeconds+.1f);
+            var placed=game.PieceBox(0);var cap=placed.Center+game.Arena.up*(placed.Extents.y-.01f);
+            Hands(PinchAt(cap,.055f));yield return Wait(.1f);Hands(PinchAt(cap,.008f));yield return null;yield return null;
+            Assert.AreEqual(0,game.CarriedPiece,"Taken off the board again");
+            var over=Over(a,1.75f);Hands(PinchAt(over,.008f,.55f));yield return Wait(.3f);
+            Hands(PinchAt(over,.024f,.55f));yield return null;yield return null;Assert.AreEqual(0,game.CarriedPiece,"2.4 cm: still held");
+            Hands(PinchAt(over,.026f,.55f));yield return null;yield return null;
+            Assert.AreEqual(-1,game.CarriedPiece,"2.6 cm with curled fingers: let go");Assert.AreEqual(a,run.Pieces[0].Spot);
+            // The same hand pinches again at once, still where it let go: the tower stays down.
+            placed=game.PieceBox(0);cap=placed.Center+game.Arena.up*(placed.Extents.y-.01f);
+            Hands(PinchAt(cap,.05f));yield return null;Hands(PinchAt(cap,.008f));yield return null;yield return null;
+            Assert.AreEqual(-1,game.CarriedPiece,"No re-take straight after letting go");Assert.True(run.Pieces[0].Placed);
+            // A moment later it can be taken again.
+            yield return Wait(EmberdeepPieceGrasp.RetakeSeconds);
+            Hands(PinchAt(cap,.05f));yield return Wait(.05f);Hands(PinchAt(cap,.008f));yield return null;yield return null;
+            Assert.AreEqual(0,game.CarriedPiece,"Taken after the guard");
+            Hands(PinchAt(cap,.06f));yield return null;
+        }
+
+        // Item 17: the level select (the Plan token's back arrow) and the shop hide every piece; item 15: nothing of a tower
+        // shows after the win.
+        [UnityTest] public IEnumerator PiecesHideBehindTheLevelSelectAndTheShopAndAfterTheWin()
+        {
+            yield return Load(2);
+            var run=game.Run;var view=game.PieceView;
+            int square=FreeSpot(0);Assert.True(game.CarryPiece(0,game.SpotWorld(square)));Assert.True(game.DropCarried());
+            yield return null;yield return null;Assert.True(view.AnyShown);Assert.True(view.Piece(1).gameObject.activeInHierarchy,"Tray tower shown");
+            Assert.True(game.BackToLevelSelect());yield return null;yield return null;
+            Assert.True(game.LevelSelectOpen);Assert.False(view.AnyShown,"Nothing of the pieces behind the level select");
+            Assert.True(run.Pieces[0].Placed,"The board waits in Plan as it was");
+            game.OpenShop();yield return null;yield return null;
+            if(game.ShopOpen)Assert.False(view.AnyShown,"Nor behind the shop");
+            game.CloseShop();yield return null;
+            game.CloseLevelSelect();yield return null;yield return null;
+            Assert.True(view.AnyShown,"Back in Plan: shown again");Assert.True(view.Piece(0).gameObject.activeInHierarchy);
+            // Win the level: no tower, stump, ghost or pin over the outcome.
+            yield return StartFight();
+            for(int i=0;i<400 && run.Phase==FirePhase.Fighting;i++){Clear(run);yield return null;}
+            Assert.AreNotEqual(FirePhase.Fighting,run.Phase);yield return null;yield return null;
+            Assert.False(view.AnyShown,"Nothing tower-related after the fight");Assert.Zero(game.TreeReadout.TowerPins);
         }
 
         [UnityTest] public IEnumerator TowerTipFloatsOverTheTrayFacingTheSeatUntilATowerIsSetDown()
         {
             yield return Load(2,tip:true);
             var run=game.Run;var tip=game.PieceView.Tip;Assert.True(EmberdeepTowerTip.Needed);
-            // The PLAN card comes first (headset test 4); the tip waits until it has shrunk to its tag.
+            // The PLAN card comes first (headset test 4); the tip waits its first seconds (it stands at the top, round 3).
             yield return Wait(.4f);Assert.True(game.PlanCardBig);Assert.False(tip.Visible,"The tip waits for the PLAN card");
-            yield return Wait(EmberdeepPlanBanner.BigSeconds+EmberdeepPlanBanner.ShrinkSeconds);
+            yield return Wait(EmberdeepPlanBanner.BigSeconds);
             Assert.True(game.TowerTipWanted);Assert.True(tip.Visible,"Plan, towers in the tray, never placed: the tip shows");
             Assert.AreEqual(EmberdeepTowerTip.Title,tip.TitleText.text);
             var numbers=new List<string>();
@@ -416,7 +609,7 @@ namespace FireRescue.Tests
             CaptureAt(game,"7d-TowerTip-zh-zoom",tip.Center,30);
             yield return Localize("en");
             // A tower set down: gone for good.
-            int square=FreeSquare(0);Assert.True(game.CarryPiece(0,game.SquareWorld(square)));Assert.True(game.DropCarried());yield return null;yield return null;
+            int square=FreeSpot(0);Assert.True(game.CarryPiece(0,game.SpotWorld(square)));Assert.True(game.DropCarried());yield return null;yield return null;
             Assert.False(EmberdeepTowerTip.Needed);Assert.False(tip.Visible,"Gone once a tower is placed");
             // SHOW HINTS brings it back (tower 1 is still in the tray).
             EmberdeepFirstHints.ResetAll();yield return null;yield return null;
@@ -425,9 +618,10 @@ namespace FireRescue.Tests
             Assert.True(game.StrikeBell());yield return null;yield return null;Assert.False(tip.Visible,"Not once the countdown runs");
             Directory.CreateDirectory(Output);File.WriteAllLines(Output+"/tower-tip.txt",numbers);
         }
-        // Headset test 4: PLAN at each level's start (a card over the tray), a small tag on the tray's front edge after ~3 s,
-        // gone with the bell. Flat and tilted; en and zh-Hans; clear of the bell and the readout strip from the seat.
-        [UnityTest] public IEnumerator PlanBannerAtTheLevelStartShrinksToATagAndGoesWithTheBell()
+        // Headset test 4: PLAN at each level's start, gone with the bell. Round 3 (owner 2026-12-05: "bigger, and not shrink to
+        // the bottom ... to the top"): the card stands at the top of the view, Grow x the old card's size, line and all, and
+        // never shrinks. Flat and tilted; en and zh-Hans; clear of the bell, the readout strip and the vane from the seat.
+        [UnityTest] public IEnumerator PlanCardStandsBigAtTheTopUntilTheBell()
         {
             yield return Load(2,tip:true);
             var banner=game.PlanBanner;Assert.NotNull(banner,"Made with the board pieces");
@@ -442,16 +636,14 @@ namespace FireRescue.Tests
             yield return CheckPlanBanner("big tilted",numbers);
             Capture(game,"8a-PlanBanner-tilted",TrayPitch()-12,0);
             // An unfocused editor sends OnApplicationFocus(false), which holds the game (and the card's clock) still.
-            for(float until=Time.realtimeSinceStartup+EmberdeepPlanBanner.BigSeconds+EmberdeepPlanBanner.ShrinkSeconds;Time.realtimeSinceStartup<until;){game.SendMessage("OnApplicationFocus",true);yield return null;}
-            Assert.True(banner.Small);Assert.False(banner.LineShown,"The tag is the word only");
-            Assert.AreEqual(EmberdeepPlanBanner.SmallTitle/EmberdeepPlanBanner.TitleHeight*banner.Size.y,banner.ShownSize.y,.002f,"Shrunk");
-            var front=game.PieceView.transform.TransformPoint(game.PieceView.Tray.localPosition+Vector3.back*EmberdeepPieceView.TrayDepth*.5f);
-            var c=new Vector3[4];banner.Corners(c);
-            Assert.AreEqual(front.y+EmberdeepPlanBanner.SmallLift,Mathf.Min(c[0].y,c[3].y),.004f,"Its foot on the tray's front edge");
-            Assert.Less(Vector3.Distance(new Vector3(front.x,0,front.z),new Vector3(banner.Center.x,0,banner.Center.z)),.03f);
-            Assert.True(game.PieceView.Tip.Visible,"The tip shows once the card has shrunk");
-            numbers.Add($"small tag tilted: {banner.ShownSize.x:0.000} x {banner.ShownSize.y:0.000} m");
-            Capture(game,"8b-PlanTag-tilted",TrayPitch()-6,0);CaptureAt(game,"8c-PlanTag-zoom",banner.Center,20);
+            var before=banner.Center;var sizeBefore=banner.ShownSize;
+            for(float until=Time.realtimeSinceStartup+EmberdeepPlanBanner.BigSeconds+.5f;Time.realtimeSinceStartup<until;){game.SendMessage("OnApplicationFocus",true);yield return null;}
+            Assert.False(banner.Big);Assert.True(banner.Visible,"Still up after its first seconds");Assert.True(banner.LineShown,"Line and all");
+            Assert.Less(Vector3.Distance(before,banner.Center),.005f,"It stays where it stood (no shrink to the bottom)");
+            Assert.AreEqual(sizeBefore.y,banner.ShownSize.y,.002f,"Same size");
+            Assert.True(game.PieceView.Tip.Visible,"The tip shows after the card's first seconds");
+            yield return CheckPlanBanner("after 3 s tilted",numbers);
+            Capture(game,"8b-PlanCard-later-tilted",TrayPitch()-12,0);CaptureAt(game,"8c-PlanCard-zoom",banner.Center,30);
             EmberdeepPlayArea.SetTilted(false);yield return Wait(.2f);
             // zh-Hans: translated, every glyph in the font.
             yield return Localize("zh-Hans");yield return Wait(.2f);
@@ -476,7 +668,15 @@ namespace FireRescue.Tests
             Rect Box(IEnumerable<Vector3> points){var a=points.Select(Angles).ToArray();float x0=a.Min(v=>v.x),x1=a.Max(v=>v.x),y0=a.Min(v=>v.y),y1=a.Max(v=>v.y);return Rect.MinMaxRect(x0,y0,x1,y1);}
             Rect RendererBox(Transform root){var pts=new List<Vector3>();foreach(var r in root.GetComponentsInChildren<Renderer>())if(r.enabled && r.gameObject.activeInHierarchy){var b=r.bounds;for(int i=0;i<8;i++)pts.Add(b.center+Vector3.Scale(b.extents,new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1)));}return pts.Count>0?Box(pts):Rect.zero;}
             var card=Box(corners);
-            Assert.Greater(corners.Min(p=>p.y),game.PieceView.Tray.position.y+.1f,label+": over the towers in the tray");
+            // At the top of the view: its centre a little over eye level, over the board's heading; Grow x the old card (.206 m
+            // wide ~.55 m from the seat: ~21 deg).
+            var mid=Angles(banner.Center);
+            Assert.That(mid.y,Is.InRange(EmberdeepPlanBanner.TopUp-1.5f,EmberdeepPlanBanner.TopUp+1.5f),label+": its centre "+mid.y.ToString("0.0")+" deg up");
+            Assert.Less(Mathf.Abs(mid.x),2f,label+": straight ahead");
+            float oldWide=2*Mathf.Atan2(.103f,EmberdeepPlanBanner.OldDistance)*Mathf.Rad2Deg;
+            Assert.Greater(card.width,oldWide*1.3f,label+": bigger than the old card ("+card.width.ToString("0.0")+" deg wide)");
+            var vane=game.Weathervane;
+            if(vane && vane.gameObject.activeInHierarchy){var v=RendererBox(vane.transform);Assert.False(card.Overlaps(v),label+": clear of the weathervane "+v+" card "+card);}
             var hud=game.RimHud;
             if(hud && hud.Bell && hud.Bell.gameObject.activeInHierarchy){var bell=RendererBox(hud.Bell);Assert.False(card.Overlaps(bell),label+": clear of the bell "+bell+" card "+card);}
             if(hud && hud.Strip && hud.Strip.gameObject.activeInHierarchy){var strip=RendererBox(hud.Strip);Assert.False(card.Overlaps(strip),label+": clear of the readout strip "+strip+" card "+card);}

@@ -20,7 +20,7 @@ namespace CloudGarden.Integration
             Require(nav.DownhillWorkshop,"Sandbox missing");
             var level=nav.DownhillWorkshop.Downhill;
             yield return new WaitForSecondsRealtime(2);
-            Require(level.Course.SandboxPolish && level.PalmMenu,"Polished campaign missing");
+            Require(level.Course.SandboxPolish && level.Presentation.Interface.LeftPanel.gameObject.activeInHierarchy,"Polished campaign missing");
             Require(level.TryResetBuild(),"Cannot reset fixture");
             var spawns=level.Kit.ToDictionary(p=>p,p=>p.Bodies.Select(b=>new Pose(b.transform.position,b.transform.rotation)).ToArray());
             DesignModeSession.SetEnabled(true); bool assembled=level.TryLoadDesignerExample(); DesignModeSession.SetEnabled(false);
@@ -57,26 +57,23 @@ namespace CloudGarden.Integration
             Stage("Victory-goal");
             yield return new WaitForSecondsRealtime(4);
             var camera=FindObjectsByType<Camera>(FindObjectsSortMode.None).First(c=>c.enabled && c.stereoEnabled);
-            var menu=level.PalmMenu;
+
             for(int pass=0;pass<2;pass++) {
                 float until=Time.realtimeSinceStartup+5;
                 bool captured=false;
                 while(Time.realtimeSinceStartup<until) {
-                    menu.Sample(true,camera.transform.position+camera.transform.forward*.45f-Vector3.up*.3f,Vector3.up,camera.transform.position,Time.unscaledDeltaTime,3);
-                    if(menu.IsOpen && level.Reward.State==SandboxRewardState.AtMenu && !captured) { Stage("Victory-menu-"+pass); captured=true; }
+                    if(level.Reward.State==SandboxRewardState.AtMenu && !captured) { Stage("Victory-menu-"+pass); captured=true; }
                     frames.Add(Time.unscaledDeltaTime*1000); yield return null;
                 }
                 Require(captured,"Menu preview did not arrive");
-                Require(!SandboxCampaignSession.DrillClaimed,"Opening menu acknowledged reward");
-                menu.Sample(true,camera.transform.position-Vector3.up*.3f,Vector3.down,camera.transform.position,.21f,0);
-                Require(!menu.IsOpen,"Palm-down did not close");
+                Require(!SandboxCampaignSession.DrillClaimed,"Preview arrival must not acknowledge reward");
                 yield return new WaitForSecondsRealtime(.6f);
             }
             frames.Sort();
             Debug.Log(Prefix+"VICTORY_FRAME_TIME median_ms="+frames[frames.Count/2]+" p95_ms="+frames[(int)(frames.Count*.95f)]+" max_ms="+frames.Last()+" peak_fragments="+peak);
             Require(runtimeErrors==0,"Runtime errors: "+runtimeErrors);
             if(adapter) adapter.enabled=true;
-            Debug.Log(Prefix+"VICTORY_PASS synthetic_gestures=true manual_palm_touch_and_both_eye_review_required");
+            Debug.Log(Prefix+"VICTORY_PASS automatic_reward=true manual_touch_ray_and_both_eye_review_required");
         }
     }
 }

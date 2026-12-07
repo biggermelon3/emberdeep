@@ -7,7 +7,6 @@ namespace PhysicalAssembly.Editor
 {
     public static class GravityGarageAuthoring
     {
-        [MenuItem("MetaHackthone/Downhill/Replace saved course with Gravity Garage")]
         public static void Upgrade()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new System.InvalidOperationException("Exit Play mode first.");

@@ -32,7 +32,8 @@ namespace FireRescue.Tests
         {
             root.GetComponent<EmberdeepLocalizedText>().RefreshLabels();
             var texts=root.GetComponentsInChildren<TextMesh>().Where(t=>t.GetComponent<Renderer>().enabled).ToArray();
-            var untranslated=texts.Where(t=>Regex.IsMatch(t.text,"[A-Za-z]{3,}")).Select(t=>t.text).ToArray();
+            // A language's own name (Settings > LANGUAGE: ENGLISH) stays in that language on purpose.
+            var untranslated=texts.Where(t=>!EmberdeepLocalizedText.IsNative(t) && Regex.IsMatch(t.text,"[A-Za-z]{3,}")).Select(t=>t.text).ToArray();
             File.WriteAllLines(Output+"/"+scope+"-text.txt",texts.Select(t=>t.text));
             Assert.IsEmpty(untranslated,"Visible English remains: "+string.Join(" | ",untranslated));
             foreach(var text in texts)foreach(char ch in text.text)if(ch>='\u4e00' && ch<='\u9fff')Assert.True(text.font.HasCharacter(ch),"Missing glyph: "+ch);
@@ -42,6 +43,24 @@ namespace FireRescue.Tests
         [TestCase(SystemLanguage.ChineseTraditional,"zh-Hans")] [TestCase(SystemLanguage.English,"en")]
         [TestCase(SystemLanguage.French,"en")] public void SystemLanguageSelectsSupportedLocale(SystemLanguage system,string expected)
             =>Assert.AreEqual(expected,EmberdeepSystemLocaleSelector.Code(system));
+        // Settings > LANGUAGE (2026-12-06): a stored pick wins over the headset's language at the next start.
+        [Test] public void StoredLanguagePickWinsAtStartup()
+        {
+            bool had=PlayerPrefs.HasKey(EmberdeepLanguage.PrefsKey);string before=PlayerPrefs.GetString(EmberdeepLanguage.PrefsKey,"");
+            try
+            {
+                PlayerPrefs.DeleteKey(EmberdeepLanguage.PrefsKey);
+                Assert.AreEqual("",EmberdeepLanguage.Stored);
+                Assert.AreEqual("zh-Hans",EmberdeepLanguage.StartupCode(SystemLanguage.ChineseSimplified));Assert.AreEqual("en",EmberdeepLanguage.StartupCode(SystemLanguage.German));
+                PlayerPrefs.SetString(EmberdeepLanguage.PrefsKey,"zh-Hans");
+                Assert.AreEqual("zh-Hans",EmberdeepLanguage.StartupCode(SystemLanguage.English));
+                PlayerPrefs.SetString(EmberdeepLanguage.PrefsKey,"en");
+                Assert.AreEqual("en",EmberdeepLanguage.StartupCode(SystemLanguage.Chinese));
+                PlayerPrefs.SetString(EmberdeepLanguage.PrefsKey,"fr");
+                Assert.AreEqual("",EmberdeepLanguage.Stored,"an unknown value is ignored");Assert.AreEqual("zh-Hans",EmberdeepLanguage.StartupCode(SystemLanguage.Chinese));
+            }
+            finally{if(had)PlayerPrefs.SetString(EmberdeepLanguage.PrefsKey,before);else PlayerPrefs.DeleteKey(EmberdeepLanguage.PrefsKey);}
+        }
         [UnityTest] public IEnumerator ChineseAndEnglishRenderAndQuitRequiresExplicitConfirmation()
         {
             Directory.CreateDirectory(Output);EmberdeepSession.NewExpedition();yield return SceneManager.LoadSceneAsync(EmberdeepSession.CampScene);yield return null;
@@ -78,18 +97,24 @@ namespace FireRescue.Tests
             var root=new GameObject("Tutorial gallery"){layer=30};var cameraObject=new GameObject("Gallery camera");
             var camera=cameraObject.AddComponent<Camera>();camera.cullingMask=1<<30;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.025f,.055f,.09f);
             camera.transform.position=new Vector3(0,.08f,-.55f);camera.transform.LookAt(new Vector3(0,-.025f,0));camera.fieldOfView=49;
-            var demo=root.AddComponent<EmberdeepInteractionDemo>();
-            foreach(EmberdeepInteractionDemo.Action mode in System.Enum.GetValues(typeof(EmberdeepInteractionDemo.Action)))
+            // The capsule fallback (no rig hand); Emberdeep023PresentationTests covers the player's-mesh ghost.
+            EmberdeepGhostHand.SourceOverride=_=>null;
+            try
             {
-                demo.Show(mode);foreach(var t in root.GetComponentsInChildren<Transform>())t.gameObject.layer=30;
-                yield return null;
-                Assert.False(root.GetComponentsInChildren<Collider>().Any(c=>c.enabled));
-                var hand=root.GetComponentsInChildren<MeshFilter>().First(m=>m.sharedMesh.name=="Articulated tutorial hand");
-                var before=hand.sharedMesh.vertices;for(int i=0;i<36;i++)demo.Animate(.08f);
-                Assert.Greater(demo.AnimationTime,2);if(mode!=EmberdeepInteractionDemo.Action.Goddess)Assert.False(before.SequenceEqual(hand.sharedMesh.vertices));
-                else Assert.True(root.GetComponentsInChildren<LineRenderer>().Any(l=>l.name=="Demonstrated water" && l.enabled));
-                Capture(camera,"Tutorial-"+mode);
+                var demo=root.AddComponent<EmberdeepInteractionDemo>();
+                foreach(EmberdeepInteractionDemo.Action mode in System.Enum.GetValues(typeof(EmberdeepInteractionDemo.Action)))
+                {
+                    demo.Show(mode);foreach(var t in root.GetComponentsInChildren<Transform>())t.gameObject.layer=30;
+                    yield return null;
+                    Assert.False(root.GetComponentsInChildren<Collider>().Any(c=>c.enabled));
+                    var hand=root.GetComponentsInChildren<MeshFilter>().First(m=>m.sharedMesh.name=="Articulated tutorial hand");
+                    var before=hand.sharedMesh.vertices;for(int i=0;i<36;i++)demo.Animate(.08f);
+                    Assert.Greater(demo.AnimationTime,2);if(mode!=EmberdeepInteractionDemo.Action.Goddess)Assert.False(before.SequenceEqual(hand.sharedMesh.vertices));
+                    else Assert.True(root.GetComponentsInChildren<LineRenderer>().Any(l=>l.name=="Demonstrated water" && l.enabled));
+                    Capture(camera,"Tutorial-"+mode);
+                }
             }
+            finally{EmberdeepGhostHand.SourceOverride=null;}
             Object.Destroy(root);Object.Destroy(cameraObject);yield return null;
         }
         [Test] public void BurningTreesAddBoundedUpdraftsAndSavedTreesRemoveThem()

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace PhysicalAssembly
 {
-    [CreateAssetMenu(menuName="MetaHackthone/Narrow Gap settings")]
+    [CreateAssetMenu(menuName="MetaHackathon/Narrow Gap settings")]
     public sealed class NarrowGapSettings : ScriptableObject
     {
         public NarrowGapCourse CoursePrefab;

@@ -16,10 +16,10 @@ namespace FireRescue.Tests
     {
         static readonly string[] FloatKeys={EmberdeepPlayArea.HeightKey,EmberdeepPlayArea.DistanceKey,EmberdeepAudioSettings.MusicKey,EmberdeepAudioSettings.SfxKey};
         static readonly string[] IntKeys={EmberdeepWaterHand.PrefsKey,EmberdeepAudioSettings.LegacySoundKey,EmberdeepPlayArea.TiltedKey};
-        readonly float?[] floats=new float?[FloatKeys.Length];readonly int?[] ints=new int?[IntKeys.Length];float listener;
+        readonly float?[] floats=new float?[FloatKeys.Length];readonly int?[] ints=new int?[IntKeys.Length];float listener;string language;
         public static EmberdeepSettingsPrefs Save()
         {
-            var s=new EmberdeepSettingsPrefs{listener=AudioListener.volume};
+            var s=new EmberdeepSettingsPrefs{listener=AudioListener.volume,language=PlayerPrefs.HasKey(EmberdeepLanguage.PrefsKey)?PlayerPrefs.GetString(EmberdeepLanguage.PrefsKey):null};
             for(int i=0;i<FloatKeys.Length;i++)s.floats[i]=PlayerPrefs.HasKey(FloatKeys[i])?PlayerPrefs.GetFloat(FloatKeys[i]):null;
             for(int i=0;i<IntKeys.Length;i++)s.ints[i]=PlayerPrefs.HasKey(IntKeys[i])?PlayerPrefs.GetInt(IntKeys[i]):null;
             return s;
@@ -28,6 +28,7 @@ namespace FireRescue.Tests
         {
             for(int i=0;i<FloatKeys.Length;i++)if(floats[i].HasValue)PlayerPrefs.SetFloat(FloatKeys[i],floats[i].Value);else PlayerPrefs.DeleteKey(FloatKeys[i]);
             for(int i=0;i<IntKeys.Length;i++)if(ints[i].HasValue)PlayerPrefs.SetInt(IntKeys[i],ints[i].Value);else PlayerPrefs.DeleteKey(IntKeys[i]);
+            if(language!=null)PlayerPrefs.SetString(EmberdeepLanguage.PrefsKey,language);else PlayerPrefs.DeleteKey(EmberdeepLanguage.PrefsKey);
             PlayerPrefs.Save();EmberdeepPlayArea.Reload();EmberdeepAudioSettings.Reload();EmberdeepWaterHand.Reload();AudioListener.volume=listener;
         }
     }
@@ -68,7 +69,7 @@ namespace FireRescue.Tests
 
         [UnityTest] public IEnumerator EveryOptionIsAHandRayControlWithAnIconAndAShortLabel()
         {
-            string[] commands={"Height track","Height down","Height up","Distance track","Distance down","Distance up","Board flat","Board tilted","Water hand left","Water hand right",
+            string[] commands={"Language English","Language Chinese","Height track","Height down","Height up","Distance track","Distance down","Distance up","Board flat","Board tilted","Water hand left","Water hand right",
                 "Music track","Music down","Music up","Sound track","Sound down","Sound up","Recenter Menu","Show hints","Back"};
             foreach(var command in commands)
             {
@@ -78,12 +79,12 @@ namespace FireRescue.Tests
                 RayTo(b);
             }
             var page=camp.MenuRoot.Find("Settings");
-            foreach(var icon in new[]{"HEIGHT icon","DISTANCE icon","TILT icon","WATER HAND icon","MUSIC icon","SOUND icon","Height down icon","Height up icon","Recenter Menu icon","Back icon"})
+            foreach(var icon in new[]{"LANGUAGE icon","HEIGHT icon","DISTANCE icon","TILT icon","WATER HAND icon","MUSIC icon","SOUND icon","Height down icon","Height up icon","Recenter Menu icon","Back icon"})
                 Assert.NotNull(page.Find(icon),icon);
             var words=page.GetComponentsInChildren<TextMesh>().Select(t=>t.text).ToArray();
-            foreach(var word in new[]{"HEIGHT","DISTANCE","TILT","FLAT","TILTED","WATER HAND","LEFT","RIGHT","MUSIC","SOUND","RECENTER","SHOW HINTS","BACK"})Assert.Contains(word,words);
+            foreach(var word in new[]{"LANGUAGE","ENGLISH",EmberdeepCamp.ChineseName,"HEIGHT","DISTANCE","TILT","FLAT","TILTED","WATER HAND","LEFT","RIGHT","MUSIC","SOUND","RECENTER","SHOW HINTS","BACK"})Assert.Contains(word,words);
             var english=File.ReadAllLines("Assets/FireRescue/Localization/Translations.tsv").Select(l=>l.Split('\t')[0].ToUpperInvariant()).ToHashSet();
-            foreach(var word in new[]{"SETTINGS","HEIGHT","DISTANCE","TILT","FLAT","TILTED","WATER HAND","LEFT","RIGHT","MUSIC","SOUND","RECENTER","SHOW HINTS","BACK"})
+            foreach(var word in new[]{"SETTINGS","LANGUAGE","HEIGHT","DISTANCE","TILT","FLAT","TILTED","WATER HAND","LEFT","RIGHT","MUSIC","SOUND","RECENTER","SHOW HINTS","BACK"})
                 Assert.IsTrue(english.Contains(word),word+" has a zh-Hans row in Translations.tsv");
             Directory.CreateDirectory(Folder);Capture(Folder+"/options-page.png");
             yield return null;
@@ -115,14 +116,14 @@ namespace FireRescue.Tests
 
         [UnityTest] public IEnumerator WaterHandPairSwitchesTheStoredHandAndShowsTheChoice()
         {
-            Assert.IsTrue(EmberdeepWaterHand.Left,"default left");
+            Assert.IsFalse(EmberdeepWaterHand.Left,"default right (owner's playtest 2026-12-05)");
             var page=camp.MenuRoot.Find("Settings");
-            Assert.IsTrue(camp.OptionChosen("Water hand left"));Assert.IsFalse(camp.OptionChosen("Water hand right"));
-            Select("Water hand right");Assert.IsFalse(EmberdeepWaterHand.Left);Assert.AreEqual(EmberdeepWaterHand.RightValue,PlayerPrefs.GetInt(EmberdeepWaterHand.PrefsKey));
-            Assert.IsFalse(camp.OptionChosen("Water hand left"));Assert.IsTrue(camp.OptionChosen("Water hand right"));
-            Directory.CreateDirectory(Folder);Capture(Folder+"/options-page-right-hand.png");
+            Assert.IsTrue(camp.OptionChosen("Water hand right"));Assert.IsFalse(camp.OptionChosen("Water hand left"));
+            Select("Water hand left");Assert.IsTrue(EmberdeepWaterHand.Left);Assert.AreEqual(EmberdeepWaterHand.LeftValue,PlayerPrefs.GetInt(EmberdeepWaterHand.PrefsKey));
+            Assert.IsFalse(camp.OptionChosen("Water hand right"));Assert.IsTrue(camp.OptionChosen("Water hand left"));
+            Directory.CreateDirectory(Folder);Capture(Folder+"/options-page-left-hand.png");
             yield return new WaitForSecondsRealtime(.5f);
-            Select("Water hand left",false);Assert.IsTrue(EmberdeepWaterHand.Left);
+            Select("Water hand right",false);Assert.IsFalse(EmberdeepWaterHand.Left);
         }
 
         [UnityTest] public IEnumerator TiltPairStoresTheChoiceAndShowsIt()
@@ -178,11 +179,52 @@ namespace FireRescue.Tests
                 while(Time.realtimeSinceStartup<deadline && !(localized.Ready && localized.LocaleCode=="zh-Hans"))yield return null;
                 localized.RefreshLabels();yield return null;
                 var words=camp.MenuRoot.Find("Settings").GetComponentsInChildren<TextMesh>().Select(t=>t.text).ToArray();
-                foreach(var word in new[]{"高度","距离","倾角","平放","斜放","喷水手","左手","右手","音乐","音效","重置位置","返回"})Assert.Contains(word,words);
+                foreach(var word in new[]{"语言","ENGLISH",EmberdeepCamp.ChineseName,"高度","距离","桌面倾角","平放","斜放","喷水手","左手","右手","音乐","音效","重置位置","返回"})Assert.Contains(word,words);
                 Directory.CreateDirectory(Folder);Capture(Folder+"/options-page-zh.png");
             }
             finally{LocalizationSettings.SelectedLocale=locale;}
             yield return null;
+        }
+
+        // Settings > LANGUAGE (owner 2026-12-06): the pair switches the game's language live, stores the pick, and each
+        // option's name stays in its own language and face (ENGLISH in Marcellus SC, 中文 in ZCOOL XiaoWei) in both.
+        [UnityTest] public IEnumerator LanguagePairSwitchesLiveStoresThePickAndKeepsEachNameInItsOwnFace()
+        {
+            var locale=LocalizationSettings.SelectedLocale;var localized=camp.GetComponent<EmberdeepLocalizedText>();
+            var page=camp.MenuRoot.Find("Settings");
+            TextMesh Label(string text)=>page.GetComponentsInChildren<TextMesh>(true).Single(t=>t.text==text);
+            IEnumerator Settle(string code)
+            {
+                float deadline=Time.realtimeSinceStartup+10;
+                while(Time.realtimeSinceStartup<deadline && !(localized.Ready && localized.LocaleCode==code && Label("ENGLISH").font.name.Contains("Marcellus")
+                    && Label(EmberdeepCamp.ChineseName).font.name.Contains("XiaoWei")))yield return null;
+                localized.RefreshLabels();yield return null;
+            }
+            try
+            {
+                LocalizationSettings.SelectedLocale=LocalizationSettings.AvailableLocales.GetLocale("en");PlayerPrefs.DeleteKey(EmberdeepLanguage.PrefsKey);
+                yield return Settle("en");
+                Assert.IsTrue(camp.OptionChosen("Language English"));Assert.IsFalse(camp.OptionChosen("Language Chinese"));
+                Assert.That(Label("ENGLISH").font.name,Does.Contain("Marcellus"));
+                Assert.That(Label(EmberdeepCamp.ChineseName).font.name,Does.Contain("XiaoWei"),"中文 in the Chinese caps face in English");
+                Directory.CreateDirectory(Folder);Capture(Folder+"/options-page-language-en.png");
+                Select("Language Chinese");
+                Assert.AreEqual(EmberdeepLanguage.Chinese,PlayerPrefs.GetString(EmberdeepLanguage.PrefsKey),"stored");
+                yield return Settle("zh-Hans");
+                Assert.AreEqual("zh-Hans",LocalizationSettings.SelectedLocale.Identifier.Code,"switched live");
+                Assert.IsTrue(camp.OptionChosen("Language Chinese"));Assert.IsFalse(camp.OptionChosen("Language English"));
+                Assert.IsTrue(page.GetComponentsInChildren<TextMesh>().Any(t=>t.text=="语言"),"the row label translates");
+                Assert.That(Label("ENGLISH").font.name,Does.Contain("Marcellus"),"ENGLISH stays English in Chinese");
+                Assert.That(Label(EmberdeepCamp.ChineseName).font.name,Does.Contain("XiaoWei"));
+                foreach(char c in EmberdeepCamp.ChineseName)Assert.IsTrue(Label(EmberdeepCamp.ChineseName).font.HasCharacter(c));
+                Capture(Folder+"/options-page-language-zh.png");
+                yield return new WaitForSecondsRealtime(.5f);
+                Select("Language English",false);
+                Assert.AreEqual(EmberdeepLanguage.English,PlayerPrefs.GetString(EmberdeepLanguage.PrefsKey));
+                yield return Settle("en");
+                Assert.IsTrue(page.GetComponentsInChildren<TextMesh>().Any(t=>t.text=="LANGUAGE"));
+            }
+            finally{LocalizationSettings.SelectedLocale=locale;}
         }
 
         WorkshopButton Button(string command)=>camp.GetComponentsInChildren<WorkshopButton>().Single(b=>b.Command==command);

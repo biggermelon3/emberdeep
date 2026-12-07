@@ -73,7 +73,17 @@ namespace FireRescue.Tests
                 "The field's centre, kept BellVaneClear off the vane's line toward the (left, -1) water hand");
             Assert.AreEqual(Mathf.Lerp(z0,z1,EmberdeepRimHud.BellDepth),field.y,1e-4f);
             var l=EmberdeepRimHud.LayoutFor(EmberdeepRimHud.DefaultBoard,1,EmberdeepRimHud.DefaultEye,field);
-            Assert.AreEqual(field.x,l.Bell.x,1e-4f);Assert.AreEqual(field.y,l.Bell.z,1e-4f);
+            // Held in front of the field, it stands at least BellAsideNear off the vane's line, on the same (water-hand) side.
+            float vaneX=EmberdeepWeathervane.Anchor.x;
+            Assert.AreEqual(Mathf.Sign(field.x-vaneX),Mathf.Sign(l.Bell.x-vaneX),"the water-hand side");
+            Assert.GreaterOrEqual(Mathf.Abs(l.Bell.x-vaneX),EmberdeepRimHud.BellAsideNear/FireMiniature.Scale-1e-4f,"BellAsideNear off the vane's line");
+            // Round 3 (owner 2026-12-05, "bring the bell closer"): never farther than BellAhead ahead of the seated eye, so from
+            // the default seat it hangs over the plinth's front lip, in front of the field.
+            float ahead=(l.Bell.z-EmberdeepRimHud.DefaultEye.z)*FireMiniature.Scale;
+            Assert.AreEqual(Mathf.Min(field.y,EmberdeepRimHud.DefaultEye.z+EmberdeepRimHud.BellAhead/FireMiniature.Scale),l.Bell.z,1e-4f);
+            Assert.LessOrEqual(ahead,EmberdeepRimHud.BellAhead+1e-4f,"no farther than BellAhead from the default seat");
+            // 2026-12-06 (BellAhead .30): it may float just in front of the plinth's front edge, never far out.
+            Assert.Greater(l.Bell.z,EmberdeepRimHud.DefaultBoard.min.z-.06f/FireMiniature.Scale,"over, or within 6 cm in front of, the plinth");
             Assert.Greater(l.Bell.y,EmberdeepRimHud.DefaultBoard.max.y+EmberdeepRimHud.CanopyTop,"Clear of the crowns");
             var mirrored=EmberdeepRimHud.LayoutFor(EmberdeepRimHud.DefaultBoard,-1,EmberdeepRimHud.DefaultEye,field);
             Assert.AreEqual(l.Bell,mirrored.Bell,"LayoutFor takes the bell's spot as given");

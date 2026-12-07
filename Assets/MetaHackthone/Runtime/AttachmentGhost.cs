@@ -16,11 +16,27 @@ namespace PhysicalAssembly
         readonly List<Entry> pool=new();
         AssemblyPart held; int topology=-1,count; Material material;
         public int RebuildCount { get; private set; }
+        float rejectUntil, rejectDuration;
+        public void PulseReject(AssemblyPart part,float duration)
+        {
+            if(!part || held!=part || !material || count==0) return;
+            rejectDuration=Mathf.Max(.01f,duration); rejectUntil=Time.unscaledTime+rejectDuration;
+            gameObject.SetActive(true);
+        }
+        public void ClearPulse() { if(rejectUntil>0) { rejectUntil=0; gameObject.SetActive(false); } }
+        void LateUpdate()
+        {
+            if(rejectUntil<=0) return;
+            float left=rejectUntil-Time.unscaledTime;
+            if(left<=0) {ClearPulse();return;}
+            material.SetColor("_BaseColor",new Color(1,.12f,.06f,.15f+.4f*Mathf.Sin(left/rejectDuration*Mathf.PI)));
+        }
         public void Show(AttachmentCandidate candidate,AssemblyPart heldPart=null,bool blocked=false)
         {
             using(Marker.Auto())
             {
-                if(!candidate.IsValid) { if(gameObject.activeSelf) gameObject.SetActive(false); return; }
+                if(!candidate.IsValid) { if(gameObject.activeSelf && Time.unscaledTime>=rejectUntil) gameObject.SetActive(false); return; }
+                if(Time.unscaledTime<rejectUntil) return;
                 if(!heldPart) heldPart=candidate.source.Part;
                 if(!gameObject.activeSelf) gameObject.SetActive(true);
                 if(held!=heldPart || topology!=heldPart.World.TopologyVersion) Rebuild(heldPart);

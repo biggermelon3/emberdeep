@@ -30,17 +30,23 @@ namespace PhysicalAssembly.Tests
         [UnitySetUp] public IEnumerator Setup()
         {
             DesignModeSession.SetEnabled(false); SandboxCampaignSession.Reset();
-            yield return SceneManager.LoadSceneAsync("DownhillSandbox"); yield return null;
+            SceneManager.LoadScene("DownhillSandbox"); yield return null; yield return null;
             workshop = Object.FindFirstObjectByType<WorkshopBootstrap>();
+            SandboxCampaignSession.Complete(SandboxCourseId.BeautifulCorner); Assert.IsTrue(workshop.Downhill.TryAdvanceLevel()); yield return null;
             workshop.Downhill.Settings.TransitionDuration = 0;
             workshop.Downhill.Settings.CountdownStep = .01f;
             workshop.Downhill.Settings.GoDuration = .01f;
+            workshop.Downhill.LaunchDecomposeSeconds=workshop.Downhill.LaunchTravelSeconds=workshop.Downhill.LaunchReconstructSeconds=.01f;
+            workshop.Downhill.VictoryPauseSeconds=0;
+            workshop.Downhill.VictoryDecomposeSeconds=workshop.Downhill.VictoryTravelSeconds=workshop.Downhill.VictoryReconstructSeconds=.01f;
         }
 
         [UnityTearDown] public IEnumerator Cleanup()
         {
-            DesignModeSession.SetEnabled(false); SandboxCampaignSession.Reset();
+            if(workshop) workshop.Downhill.RestoreBuildImmediately();
             yield return null;
+            DesignModeSession.SetEnabled(false); SandboxCampaignSession.Reset();
+            SceneManager.LoadScene("MainMenu"); yield return null;
         }
 
         [UnityTest] public IEnumerator CompletedFirstRunShowsReachableNextButtonAndPressAdvances()
@@ -56,9 +62,15 @@ namespace PhysicalAssembly.Tests
             Assert.IsTrue(level.TryLoadDesignerExample());
             DesignModeSession.SetEnabled(false);
             var ids = level.Kit.Select(p => p.InstanceId).ToArray();
+            var connections = workshop.World.Connections.Select(e=>e.id).ToArray();
+            Assert.IsNotEmpty(connections);
             Assert.IsTrue(level.TryStart());
             yield return new WaitForSecondsRealtime(.15f);
             CompleteRun(level, true); yield return null;
+            float deadline=Time.realtimeSinceStartup+5;
+            while(!level.IsBuilding && Time.realtimeSinceStartup<deadline) yield return null;
+            
+            CollectionAssert.AreEquivalent(connections,workshop.World.Connections.Select(e=>e.id),"Victory must preserve assembly connections.");
             var next = ui.NextLevelButton;
             Assert.IsTrue(next.gameObject.activeInHierarchy);
             Assert.IsTrue(next.Interactable);
@@ -74,12 +86,14 @@ namespace PhysicalAssembly.Tests
             Assert.IsTrue(next.GetComponentsInChildren<Collider>().Any(c => c.enabled));
             next.Press(); yield return null;
             Assert.AreEqual(SandboxCourseId.TeleportPipes, level.CurrentCourse);
-            Assert.AreEqual(2, ui.CourseNumber);
+            Assert.AreNotSame(ui,level.Presentation.Interface,"Each course owns its UI layout.");
+            Assert.AreEqual(3, level.Presentation.Interface.CourseNumber);
             Assert.IsTrue(level.IsBuilding);
             Assert.IsNotNull(level.Course3D);
             Assert.AreSame(workshop.Layout.GetComponent<AuthoredSandboxLayout>().Level2,level.Course3D);
             Assert.IsFalse(next.gameObject.activeInHierarchy);
             CollectionAssert.AreEqual(ids, level.Kit.Select(p => p.InstanceId));
+            CollectionAssert.AreEquivalent(connections,workshop.World.Connections.Select(e=>e.id),"Advancing must preserve assembly connections.");
             AssertSecondLevelParts(true);
             Assert.IsTrue(level.TryStart());
             yield return new WaitForSecondsRealtime(.15f);
@@ -89,15 +103,15 @@ namespace PhysicalAssembly.Tests
             AssertSecondLevelParts(true);
         }
 
-        [UnityTest] public IEnumerator ReloadedSecondCourseIncludesCubeAndDrill()
+        [UnityTest] public IEnumerator ReloadedCampaignRestartsAtBeautifulCornerWithLockedParts()
         {
             SandboxCampaignSession.Complete(SandboxCourseId.GravityGarage);
             SandboxCampaignSession.Advance();
-            yield return SceneManager.LoadSceneAsync("DownhillSandbox"); yield return null;
+            SceneManager.LoadScene("DownhillSandbox"); yield return null; yield return null;
             workshop = Object.FindFirstObjectByType<WorkshopBootstrap>();
-            Assert.AreEqual(SandboxCourseId.TeleportPipes, workshop.Downhill.CurrentCourse);
-            AssertSecondLevelParts(true);
-            Assert.AreEqual(9, workshop.Downhill.Kit.Count(p => p.gameObject.activeInHierarchy));
+            Assert.AreEqual(SandboxCourseId.BeautifulCorner, workshop.Downhill.CurrentCourse);
+            AssertSecondLevelParts(false);
+            Assert.AreEqual(7, workshop.Downhill.Kit.Count(p => p.gameObject.activeInHierarchy));
         }
 
         [UnityTest] public IEnumerator FailedAndDesignRunsDoNotUnlockNextLevel()

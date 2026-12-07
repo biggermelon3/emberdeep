@@ -30,14 +30,17 @@ namespace PhysicalAssembly.Editor
         public void OnPreprocessBuild(BuildReport report)
         {
             if(report.summary.platform!=BuildTarget.Android) return;
-            bool picoOutput=report.summary.outputPath.EndsWith("-Pico.apk",StringComparison.OrdinalIgnoreCase);
+            bool picoOutput=BuildRunner.IsPico(report.summary.outputPath);
             var pico=OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android).GetFeature<PICOFeature>();
             if(picoOutput!=(pico!=null && pico.enabled))
-                throw new BuildFailedException(picoOutput?"Run Pico/Prepare build first.":"Restore Quest configuration before building a Quest APK.");
+                throw new BuildFailedException(picoOutput?"Build PICO APKs with MetaHackathon > Build and Run.":"PicoBuild.Restore() before building a Quest APK (Build and Run does it).");
         }
 
-        [MenuItem("MetaHackthone/Pico/Prepare build")]
-        public static void Prepare()
+        public static void Prepare()=>Prepare(false);
+        // eyeGaze: also the OpenXR Eye Gaze Interaction profile and PICO eye tracking (look-and-pinch; DeployConfig.PicoEyeGaze).
+        // handsOnly: PICO hand tracking support Hands Only instead of Controllers and Hands, so the manifest has no "controller"
+        // entry (DeployConfig.PicoHandsOnly; Shape of Memory 1.0.0 shipped that way).
+        public static void Prepare(bool eyeGaze,bool handsOnly=false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode || BuildPipeline.isBuildingPlayer)
                 throw new InvalidOperationException("Wait until the editor is idle.");
@@ -66,12 +69,13 @@ namespace PhysicalAssembly.Editor
                 {
                     string type=feature.GetType().Name;
                     feature.enabled=type=="PICOFeature" || type=="PICO4ControllerProfile" || type=="PICO4UltraControllerProfile" ||
-                        type=="HandTracking" || type=="MetaHandTrackingAim" || type=="PassthroughFeature" || type=="OpenXRExtensions";
+                        type=="HandTracking" || type=="MetaHandTrackingAim" || type=="PassthroughFeature" || type=="OpenXRExtensions" ||
+                        eyeGaze && type=="EyeGazeInteraction";
                     EditorUtility.SetDirty(feature);
                 }
                 var config=PICOProjectSetting.GetProjectConfig();
-                config.isHandTracking=true; config.highFrequencyHand=true;
-                config.handTrackingSupportType=Unity.XR.PXR.HandTrackingSupport.HandsOnly;
+                config.isHandTracking=true; config.highFrequencyHand=true; config.isEyeTracking=eyeGaze;
+                config.handTrackingSupportType=handsOnly?Unity.XR.PXR.HandTrackingSupport.HandsOnly:Unity.XR.PXR.HandTrackingSupport.ControllersAndHands;
                 EditorUtility.SetDirty(config);
                 var xml=new XmlDocument(); xml.Load(Manifest);
                 var nodes=xml.SelectNodes("//*").Cast<XmlNode>().ToArray();
@@ -83,7 +87,7 @@ namespace PhysicalAssembly.Editor
                 }
                 xml.Save(Manifest);
                 AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
-                Debug.Log("PICO_BUILD_PREPARED: build to Builds/MetaHackthone-Pico.apk, then Restore Quest configuration.");
+                Debug.Log("PICO_BUILD_PREPARED: build to Builds/MetaHackthone-Pico.apk, then PicoBuild.Restore().");
             }
             catch { Restore(); throw; }
         }
@@ -100,7 +104,6 @@ namespace PhysicalAssembly.Editor
             Debug.Log("PICO_BUILD_FEATURE_ENABLED "+typeName);
         }
 
-        [MenuItem("MetaHackthone/Pico/Restore Quest configuration")]
         public static void Restore()
         {
             if(BuildPipeline.isBuildingPlayer) throw new InvalidOperationException("Wait for the build to finish.");
@@ -160,9 +163,9 @@ namespace PhysicalAssembly.Editor
 
         public void OnProcessScene(Scene scene,BuildReport report)
         {
-            if(report==null || !report.summary.outputPath.EndsWith("-Pico.apk",StringComparison.OrdinalIgnoreCase)) return;
+            if(report==null || !BuildRunner.IsPico(report.summary.outputPath)) return;
             if(!OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android).GetFeature<PICOFeature>().enabled)
-                throw new BuildFailedException("Run Pico/Prepare build first.");
+                throw new BuildFailedException("Build PICO APKs with MetaHackathon > Build and Run (it runs PicoBuild.Prepare).");
             var prefab=AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPath);
             if(!prefab) throw new BuildFailedException("Pico player prefab is missing.");
             foreach(var root in scene.GetRootGameObjects())

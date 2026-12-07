@@ -213,11 +213,19 @@ namespace PhysicalAssembly.Tests
             var before=part.MainBody.Rigidbody.rotation;
             Step(new MouseState {position=pixel}.WithButton(MouseButton.Left),Key.E);
             Assert.That(Quaternion.Angle(before,part.MainBody.Rigidbody.rotation),Is.EqualTo(90).Within(.1f));
+            Step(new MouseState {position=pixel}.WithButton(MouseButton.Left),Key.Q);
+            Assert.That(Quaternion.Angle(before,part.MainBody.Rigidbody.rotation),Is.LessThan(.1f));
+            foreach(var keys in new[]{new[]{Key.W,Key.S},new[]{Key.D,Key.A}}) {
+                Step(new MouseState {position=pixel}.WithButton(MouseButton.Left),keys[0]);
+                Assert.That(Quaternion.Angle(before,part.MainBody.Rigidbody.rotation),Is.EqualTo(90).Within(.1f));
+                Step(new MouseState {position=pixel}.WithButton(MouseButton.Left),keys[1]);
+                Assert.That(Quaternion.Angle(before,part.MainBody.Rigidbody.rotation),Is.LessThan(.1f));
+            }
             var socket=level.Core.Sockets.First(s=>Vector3.Dot(s.Normal,level.Course.WorkbenchFrame.up)>.99f);
             var target=(Vector2)desktop.View.WorldToScreenPoint(socket.WorldPosition);
             Step(new MouseState {position=target}.WithButton(MouseButton.Left)); yield return new WaitForFixedUpdate();
             var candidate=world.Query(part); Assert.IsTrue(candidate.IsValid); Assert.AreSame(socket,candidate.targetSocket);
-            Step(new MouseState {position=target}); yield return null;
+            Step(new MouseState {position=target}); yield return new WaitForSeconds(.4f);
             Assert.IsFalse(world.HasHolds); Assert.AreEqual(1,world.Connections.Count);
             Assert.That(Vector3.Distance(part.MainBody.Rigidbody.position,candidate.SnappedPose.position),Is.LessThan(.001f));
         }
@@ -247,6 +255,10 @@ namespace PhysicalAssembly.Tests
             }
             desktop.SetInputFocus(false); Assert.IsFalse(workshop.World.HasHolds);
             var button=level.Course.ModeButton;
+            // The current sandbox puts these actions in the palm menu. Expose the
+            // shared world button here to exercise desktop ray routing explicitly.
+            button.transform.SetParent(level.Presentation.transform,true);
+            button.gameObject.SetActive(true);
             Assert.Contains(button,workshop.InteractionButtons);
             var native=button.GetComponent<PhysicalAssembly.MetaXR.MetaMenuButton>();
             Assert.NotNull(native); Assert.NotNull(native.Poke); Assert.NotNull(native.Ray);
@@ -254,13 +266,23 @@ namespace PhysicalAssembly.Tests
             Assert.IsFalse(desktop.IsOverToolbar(pixel));
             Step(new MouseState { position=pixel });
             Step(new MouseState { position=pixel }.WithButton(MouseButton.Left));
-            Assert.IsFalse(level.IsBuilding);
+            Physics.Raycast(desktop.View.ScreenPointToRay(pixel),out var startHit,20,~0,QueryTriggerInteraction.Collide);
+            Assert.IsFalse(level.IsBuilding,"Start click hit "+(startHit.collider?startHit.collider.name:"nothing")+"; interactable="+button.Interactable+"; can switch="+level.CanSwitchMode+"; active="+button.gameObject.activeInHierarchy+"; collider="+button.GetComponent<Collider>()+"; position="+button.transform.position+"; screen="+desktop.View.WorldToScreenPoint(button.transform.position)+"; camera="+desktop.View.transform.position);
             Step(new MouseState { position=pixel });
             yield return new WaitForSecondsRealtime(level.Settings.TransitionDuration+.1f);
+            float readyDeadline=Time.realtimeSinceStartup+5;
+            while(!level.CanSwitchMode && Time.realtimeSinceStartup<readyDeadline) yield return null;
+            Assert.IsTrue(level.CanSwitchMode);
+            button.gameObject.SetActive(false);
+            level.Presentation.BackButton.transform.SetParent(level.Presentation.transform,true);
+            level.Presentation.BackButton.transform.SetPositionAndRotation(button.transform.position,button.transform.rotation);
+            level.Presentation.BackButton.gameObject.SetActive(true);
+            Physics.SyncTransforms();
             pixel=(Vector2)desktop.View.WorldToScreenPoint(level.Presentation.BackButton.transform.position);
             Step(new MouseState { position=pixel });
             Step(new MouseState { position=pixel }.WithButton(MouseButton.Left));
-            yield return new WaitForSecondsRealtime(level.Settings.TransitionDuration+.1f);
+            float returnDeadline=Time.realtimeSinceStartup+5;
+            while(!level.IsBuilding && Time.realtimeSinceStartup<returnDeadline) yield return null;
             Assert.IsTrue(level.IsBuilding);
         }
 

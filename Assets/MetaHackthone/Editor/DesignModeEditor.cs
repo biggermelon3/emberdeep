@@ -32,6 +32,12 @@ namespace PhysicalAssembly.Editor
                 var layout=FindLayout(SceneManager.GetActiveScene());
                 var authored=layout?layout.GetComponent<AuthoredSandboxLayout>():null;
                 if(authored) DesignModeSession.QueueEditorLaunch(authored.EditorLevel);
+                else if(layout && layout.GetComponent<SandboxFactoryLevel>() && layout.GetComponent<SandboxFactoryLevel>().Layout)
+                    DesignModeSession.QueueEditorLaunch((DesignLevelId)layout.GetComponent<SandboxFactoryLevel>().Layout.CourseId);
+                else if(layout && layout.GetComponent<SandboxFactoryLevel>() && layout.gameObject.scene.path==SandboxFactoryCampaignSave.ScenePath)
+                    DesignModeSession.QueueEditorLaunch(DesignLevelId.FactoryFinalRun);
+                else if(layout && layout.GetComponent<SandboxFactoryLevel>() && layout.gameObject.scene.path==BeautifulCornerDesignAuthoring.ScenePath)
+                    DesignModeSession.QueueEditorLaunch(DesignLevelId.BeautifulCorner);
             }
             if(state!=PlayModeStateChange.EnteredEditMode) return;
             returnedToEditMode=true;
@@ -41,24 +47,32 @@ namespace PhysicalAssembly.Editor
             EditorSceneManager.playModeStartScene=string.IsNullOrEmpty(path)?null:AssetDatabase.LoadAssetAtPath<SceneAsset>(path);
             SessionState.EraseBool(OverrideKey); SessionState.EraseString(PreviousKey);
         }
-        [MenuItem("MetaHackthone/Developer Tools/Design/Open Car Workshop")]
+        [MenuItem("MetaHackathon/Developer Tools/Design/Open Car Workshop")]
         static void OpenWorkshop() => Open("Assets/MetaHackthone/Scenes/Workshop.unity");
-        [MenuItem("MetaHackthone/Developer Tools/Design/Open Sandbox")]
+        [MenuItem("MetaHackathon/Developer Tools/Design/Open Sandbox")]
         static void OpenSandbox() => Open("Assets/MetaHackthone/Scenes/DownhillSandbox.unity");
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level4Title)]
+        public static void OpenLevel4() => Open(SandboxFactoryCampaignSave.ScenePath);
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level4Title,true)]
+        static bool CanOpenLevel4() => !EditorApplication.isPlayingOrWillChangePlaymode;
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level1Title)]
+        public static void OpenLevel1() => Open(BeautifulCornerDesignAuthoring.ScenePath);
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level1Title,true)]
+        static bool CanOpenLevel1() => !EditorApplication.isPlayingOrWillChangePlaymode;
         static void Open(string path)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             var scene=EditorSceneManager.OpenScene(path);
             var layout=FindLayout(scene); if(layout) Frame(layout.transform);
         }
-        [MenuItem("MetaHackthone/Developer Tools/Design/Play Design Mode Menu")]
+        [MenuItem("MetaHackathon/Developer Tools/Design/Play Design Mode Menu")]
         public static void PlayMenu()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             EditorSceneManager.OpenScene(MainMenuBuilder.ScenePath);
             Launch();
         }
-        [MenuItem("MetaHackthone/Developer Tools/Design/Test Current Scene - Workbench")]
+        [MenuItem("MetaHackathon/Developer Tools/Design/Test Current Scene - Workbench")]
         static void TestWorkbench() => TestCurrent();
         static void TestCurrent()
         {
@@ -72,15 +86,22 @@ namespace PhysicalAssembly.Editor
         public static void Play(BuildingSceneLayout layout,DesignLevelId level=DesignLevelId.GravityGarage)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode || !layout || layout.NarrowGap) return;
+            var binding=layout.Downhill?layout.Downhill.GetComponent<SandboxLevelLayout>():null;
+            if(binding && !binding.Validate(out var error)) { Debug.LogWarning(error); Selection.activeGameObject=binding.gameObject; return; }
             // Do not reopen the scene: unsaved Scene-view edits must be tested too.
             SceneManager.SetActiveScene(layout.gameObject.scene);
-            Launch(level);
+            if(layout.GetComponent<SandboxFactoryLevel>() && layout.gameObject.scene.path==SandboxFactoryCampaignSave.ScenePath)
+                level=DesignLevelId.FactoryFinalRun;
+            if(layout.GetComponent<SandboxFactoryLevel>() && layout.gameObject.scene.path==BeautifulCornerDesignAuthoring.ScenePath)
+                level=DesignLevelId.BeautifulCorner;
+            if(layout.GetComponent<SandboxFactoryLevel>() && layout.GetComponent<SandboxFactoryLevel>().Layout) level=(DesignLevelId)layout.GetComponent<SandboxFactoryLevel>().Layout.CourseId;
+            Launch(level,layout.GetComponent<SandboxFactoryLevel>()?AssetDatabase.LoadAssetAtPath<SceneAsset>(layout.gameObject.scene.path):null);
         }
-        static void Launch(DesignLevelId level=DesignLevelId.GravityGarage)
+        static void Launch(DesignLevelId level=DesignLevelId.BeautifulCorner,SceneAsset startScene=null)
         {
             SessionState.SetString(PreviousKey,AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene));
             SessionState.SetBool(OverrideKey,true);
-            EditorSceneManager.playModeStartScene=null;
+            EditorSceneManager.playModeStartScene=startScene;
             DesignModeSession.QueueEditorLaunch(level);
             EditorApplication.ExecuteMenuItem("Window/General/Game");
             EditorApplication.EnterPlaymode();

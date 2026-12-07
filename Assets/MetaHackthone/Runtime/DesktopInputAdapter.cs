@@ -18,7 +18,7 @@ namespace PhysicalAssembly
         GameObject hiddenGarageInterface;
         public bool IsDesktop => View && View.isActiveAndEnabled;
         float ToolbarScale => Mathf.Min(1,Screen.width/744f);
-        public Rect ToolbarRect => new Rect(12,12,720,Workshop && Workshop.Downhill?(Workshop.Downhill.DragBuilder?136:104):218);
+        public Rect ToolbarRect => new Rect(12,12,720,Workshop && Workshop.Downhill?(Workshop.Downhill.FactoryLevel?180:Workshop.Downhill.DragBuilder?136:104):218);
         public bool IsOverToolbar(Vector2 screenPoint) => (GetComponent<GravityGaragePanel>() && GetComponent<GravityGaragePanel>().Contains(screenPoint)) || ToolbarRect.Contains(new Vector2(screenPoint.x,Screen.height-screenPoint.y)/ToolbarScale);
 
         void Start()
@@ -36,6 +36,7 @@ namespace PhysicalAssembly
         public void FramePlatform()
         {
             RestoreGarageInterface();
+            if(Workshop.Downhill && Workshop.Downhill.FactoryLevel) { FrameFactory(!Workshop.Downhill.IsBuilding); return; }
             if(Workshop.Downhill && Workshop.Downhill.Settings.Level3D && Workshop.Downhill.Course3D && !Workshop.Downhill.IsBuilding){FrameGarage();return;}
             if(DesignModeSession.Enabled && Workshop.Layout)
             {
@@ -43,13 +44,13 @@ namespace PhysicalAssembly
                 if(colliders.Length>0)
                 {
                     var bounds=colliders[0].bounds; foreach(var collider in colliders) bounds.Encapsulate(collider.bounds);
-                    pivot=bounds.center; yaw=Workshop.Arena.eulerAngles.y+(Workshop.Downhill?8:0); pitch=40;
+                    pivot=bounds.center; yaw=(Workshop.Downhill?Workshop.Downhill.Course.WorkbenchFrame.eulerAngles.y:Workshop.Arena.eulerAngles.y)+(Workshop.Downhill?8:0); pitch=40;
                     float halfAngle=Mathf.Atan(Mathf.Tan(View.fieldOfView*Mathf.Deg2Rad*.5f)*Mathf.Min(1,View.aspect));
                     orbitDistance=Mathf.Max(1,bounds.extents.magnitude*1.25f/Mathf.Sin(halfAngle));
                     cameraReady=true; ApplyCamera(); return;
                 }
             }
-            if(Workshop.Downhill && Workshop.Downhill.DragBuilder) { pivot=Workshop.Downhill.Presentation.AssemblyAnchor.position; yaw=Workshop.Arena.eulerAngles.y; pitch=38; orbitDistance=2.3f; cameraReady=true; ApplyCamera(); return; }
+            if(Workshop.Downhill && Workshop.Downhill.DragBuilder) { pivot=Workshop.Downhill.Presentation.AssemblyAnchor.position; yaw=Workshop.Downhill.Course.WorkbenchFrame.eulerAngles.y; pitch=38; orbitDistance=2.3f*Workshop.Downhill.BuildingLayoutScale; cameraReady=true; ApplyCamera(); return; }
             if(Workshop.Downhill)
             {
                 pivot=Workshop.Arena.TransformPoint(new Vector3(.12f,.85f,.43f)); yaw=Workshop.Arena.eulerAngles.y+8; pitch=40; orbitDistance=4.5f; cameraReady=true; ApplyCamera(); return;
@@ -60,6 +61,11 @@ namespace PhysicalAssembly
         public void FrameSelection()
         {
             if(Workshop.World.HasHolds) return;
+            if(Workshop.Downhill && Workshop.Downhill.FactoryLevel && Workshop.Downhill.SimulationCore) {
+                var level=Workshop.Downhill; var carBounds=new Bounds(level.SimulationCore.MainBody.Rigidbody.position,Vector3.zero);
+                foreach(var part in level.SimulationWorld.Parts.Values) foreach(var body in part.Bodies) foreach(var c in body.Colliders) carBounds.Encapsulate(c.bounds);
+                pivot=carBounds.center; orbitDistance=Mathf.Max(.4f,carBounds.extents.magnitude*3.5f); cameraReady=true; ApplyCamera(); return;
+            }
             var selected=Workshop.Session.Selected;
             if(!selected) { FramePlatform(); return; }
             var bounds=new Bounds(selected.MainBody.Rigidbody.position,Vector3.zero);
@@ -72,9 +78,10 @@ namespace PhysicalAssembly
         }
         public void FrameGarage()
         {
+            if(Workshop.Downhill && Workshop.Downhill.FactoryLevel) { FrameFactory(true); return; }
             var valley=Workshop.Downhill?Workshop.Downhill.Course3D:null;
             if(valley && Workshop.Downhill.Settings.Level3D){
-                pivot=valley.transform.TransformPoint(new Vector3(0,4,2));yaw=Workshop.Arena.eulerAngles.y-16;pitch=32;orbitDistance=valley.WorldScale*40;
+                pivot=valley.transform.TransformPoint(new Vector3(0,4,2));yaw=Workshop.Downhill.Course.SandboxFrame.eulerAngles.y-16;pitch=32;orbitDistance=valley.WorldScale*40;
                 var card=Workshop.Downhill.Presentation.Interface;if(card && card.Root && card.Root.gameObject.activeSelf){hiddenGarageInterface=card.Root.gameObject;hiddenGarageInterface.SetActive(false);}
                 cameraReady=true;ApplyCamera();return;
             }
@@ -82,7 +89,7 @@ namespace PhysicalAssembly
             if(!course) return;
             if(!Workshop.Downhill.Settings.UseGravityGarage) {FramePlatform();return;}
             var bounds=course.VisualBounds;
-            yaw=Workshop.Arena.eulerAngles.y;pitch=25;
+            yaw=Workshop.Downhill.Course.SandboxFrame.eulerAngles.y;pitch=25;
             pivot=bounds.center+Quaternion.Euler(pitch,yaw,0)*Vector3.right*bounds.extents.magnitude*.4f;
             orbitDistance=Mathf.Max(.8f,bounds.extents.magnitude*2.6f);
             var ui=Workshop.Downhill.Presentation.Interface;
@@ -90,6 +97,24 @@ namespace PhysicalAssembly
             cameraReady=true;ApplyCamera();
         }
         void RestoreGarageInterface() {if(hiddenGarageInterface)hiddenGarageInterface.SetActive(true);hiddenGarageInterface=null;}
+        void FrameFactory(bool track)
+        {
+            var level=Workshop.Downhill;
+            if(track) {
+                var bounds=new Bounds(level.FactoryLevel.Start.position,Vector3.one*.1f);
+                // Frame the baked road, not puzzle bodies that can move or legacy
+                // generated copies left elsewhere in the scene.
+                foreach(var road in level.FactoryLevel.Tracks) {
+                    if(!road || !road.Generated) continue;
+                    foreach(var collider in road.Generated.GetComponentsInChildren<MeshCollider>())
+                        if(collider.enabled && collider.name=="Road") bounds.Encapsulate(collider.bounds);
+                }
+                pivot=bounds.center;
+                float angle=Mathf.Atan(Mathf.Tan(View.fieldOfView*Mathf.Deg2Rad*.5f)*Mathf.Min(1,View.aspect));
+                orbitDistance=Mathf.Max(1,bounds.extents.magnitude*1.15f/Mathf.Sin(angle));
+            } else { pivot=level.Presentation.AssemblyAnchor.position; orbitDistance=2.3f*level.BuildingLayoutScale; }
+            yaw=(track?level.Course.SandboxFrame.eulerAngles.y:level.Course.WorkbenchFrame.eulerAngles.y)+15; pitch=38; cameraReady=true; ApplyCamera();
+        }
         void ApplyCamera()
         {
             var look=Quaternion.Euler(pitch,yaw,0);
@@ -138,8 +163,14 @@ namespace PhysicalAssembly
             }
             bool designer=Workshop.Downhill && Workshop.Downhill.DragBuilder;
             if(designer && !world.HasHolds && !overToolbar) {
-                if(rightDragOrbits && mouse.rightButton.isPressed) yaw=Mathf.Clamp(yaw+mouse.delta.ReadValue().x*.2f,Workshop.Arena.eulerAngles.y-90,Workshop.Arena.eulerAngles.y+90);
+                if(rightDragOrbits && mouse.rightButton.isPressed) {
+                    yaw+=mouse.delta.ReadValue().x*.2f;
+                    if(Workshop.Downhill.FactoryLevel) pitch=Mathf.Clamp(pitch-mouse.delta.ReadValue().y*.2f,10,85);
+                    else yaw=Mathf.Clamp(yaw,Workshop.Arena.eulerAngles.y-90,Workshop.Arena.eulerAngles.y+90);
+                }
+                if(Workshop.Downhill.FactoryLevel && mouse.middleButton.isPressed) pivot-=(View.transform.right*mouse.delta.ReadValue().x+View.transform.up*mouse.delta.ReadValue().y)*orbitDistance*.0015f;
                 float maximumDistance=Workshop.Downhill.Settings.Level3D && Workshop.Downhill.Course3D && !Workshop.Downhill.IsBuilding?Mathf.Max(4,Workshop.Downhill.Course3D.WorldScale*45):4;
+                if(Workshop.Downhill.FactoryLevel) maximumDistance=100;
                 orbitDistance=Mathf.Clamp(orbitDistance*Mathf.Exp(-scroll*.12f),.6f,maximumDistance); ApplyCamera(); ray=View.ScreenPointToRay(mouse.position.ReadValue());
             }
             // Resolve a right press before camera movement: a part drag owns the
@@ -165,6 +196,14 @@ namespace PhysicalAssembly
                         return;
                     }
                     var body=hit.collider.GetComponentInParent<AssemblyBody>();
+                    // Design Mode: Shift + left click breaks every connection on the clicked part instead of grabbing it.
+                    if(body && body.Part && designer && DesignModeSession.Enabled && mouse.leftButton.wasPressedThisFrame && keys.shiftKey.isPressed)
+                    {
+                        rightDragOrbits=false; session.Select(body.Part);
+                        if(!Workshop.Downhill.IsBuilding || !world.TryBreakConnections(body.Part))
+                            session.Notify(body.Part==Workshop.Downhill.Core?"The core stays in place; Shift + click a part attached to it.":"Nothing to disconnect here.");
+                        return;
+                    }
                     if(body && body.Part)
                     {
                         session.Select(body.Part); distance=hit.distance; rotation=Quaternion.identity;
@@ -186,10 +225,19 @@ namespace PhysicalAssembly
                 ApplyCamera();
                 ray=View.ScreenPointToRay(mouse.position.ReadValue());
             }
-            if(designer && DesignModeSession.Enabled && (keys.qKey.wasPressedThisFrame || keys.eKey.wasPressedThisFrame)) Workshop.Downhill.DragBuilder.RotateSelected(keys.eKey.wasPressedThisFrame?1:-1);
             if(designer && world.HeldPart(2)) {
                 if(!overToolbar) {
-                    world.SetHoldPose(2,sandboxDrag.Sample(ray));
+                    var frame=Workshop.Downhill.Course.WorkbenchFrame.rotation;
+                    float pitchStep=((keys.wKey.wasPressedThisFrame?1:0)-(keys.sKey.wasPressedThisFrame?1:0))*90f;
+                    float yawStep=((keys.dKey.wasPressedThisFrame?1:0)-(keys.aKey.wasPressedThisFrame?1:0))*90f;
+                    float rollStep=((keys.eKey.wasPressedThisFrame?1:0)-(keys.qKey.wasPressedThisFrame?1:0))*90f;
+                    world.SetHoldPose(2,sandboxDrag.DesktopSample(ray,View.transform.forward,-scroll*.04f,Quaternion.identity));
+                    // Reuse the collision-checked branch rotation and rebase its hold snapshots.
+                    // A discrete key turn must not wait for the hand-motion spring to converge.
+                    var held=world.HeldPart(2);
+                    if(pitchStep!=0) world.RotateBranch(held,frame*Vector3.right,pitchStep);
+                    if(yawStep!=0) world.RotateBranch(held,frame*Vector3.up,yawStep);
+                    if(rollStep!=0) world.RotateBranch(held,frame*Vector3.forward,rollStep);
                     world.DragBuilder.SetAim(2,new SandboxDragBuilder.Aim {ray=ray,camera=View,cursor=mouse.position.ReadValue(),maxDistance=20,angle=3});
                 } else world.DragBuilder.ClearAim(2);
                 if(mouse.leftButton.wasReleasedThisFrame) world.Release(2,!overToolbar);
@@ -270,8 +318,8 @@ namespace PhysicalAssembly
             {
                 if(GUILayout.Button("START",GUILayout.Height(28))) level.TryStart();
                 if(GUILayout.Button("RESET",GUILayout.Height(28))) level.TryResetBuild();
-                if(DesignModeSession.Enabled && level.DragBuilder && GUILayout.Button("EXAMPLE",GUILayout.Height(28))) level.TryLoadDesignerExample();
-                if(DesignModeSession.Enabled && GUILayout.Button("Reset Test Car",GUILayout.Height(28))) Workshop.TryLoadDesignPreset();
+                if(!level.FactoryLevel && DesignModeSession.Enabled && level.DragBuilder && GUILayout.Button("EXAMPLE",GUILayout.Height(28))) level.TryLoadDesignerExample();
+                if(!level.FactoryLevel && DesignModeSession.Enabled && GUILayout.Button("Reset Test Car",GUILayout.Height(28))) Workshop.TryLoadDesignPreset();
                 if(GUILayout.Button("QUIT",GUILayout.Height(28))) level.Exit();
             }
             else
@@ -290,13 +338,31 @@ namespace PhysicalAssembly
             if(GUILayout.Button("Overview",GUILayout.Height(28))) FramePlatform();
             GUILayout.EndHorizontal();
             GUI.enabled=enabled;
+            if(level.FactoryLevel && !level.Settings.Campaign) {
+                GUILayout.BeginHorizontal(); GUI.enabled=InputFocused && level.IsBuilding && level.CanSwitchMode && !level.Rotating;
+                if(level.FactoryLevel.Presets.Length>0 && GUILayout.Button("Next preset")) {
+                    int index=System.Array.IndexOf(level.FactoryLevel.Presets,level.FactoryLevel.TestCar);
+                    level.FactoryLevel.TestCar=level.FactoryLevel.Presets[(index+1)%level.FactoryLevel.Presets.Length];
+                }
+                GUILayout.Label(level.FactoryLevel.TestCar?level.FactoryLevel.TestCar.name:"Choose a preset in Inspector");
+                if(GUILayout.Button("Build Car")) level.TryBuildFactoryCar();
+                if(GUILayout.Button("Load Saved Car")) level.TryLoadFactoryCar(level.FactoryLevel.TestCar);
+#if UNITY_EDITOR
+                if(GUILayout.Button("Save Test Car")) level.FactoryLevel.RequestSaveCar(level);
+#endif
+                GUI.enabled=enabled;
+                if(GUILayout.Button("Track View")) FrameFactory(true);
+                if(GUILayout.Button("Car View")) FrameSelection();
+                GUILayout.EndHorizontal();
+                GUILayout.Label(Workshop.Session.Status);
+            }
             if(DesignModeSession.Enabled && level.DragBuilder && level.IsBuilding) {
                 GUILayout.BeginHorizontal(); GUI.enabled=InputFocused && !Workshop.World.IsBusy;
-                if(GUILayout.Button("LEFT 90 [Q]")) level.DragBuilder.RotateSelected(-1);
-                if(GUILayout.Button("RIGHT 90 [E]")) level.DragBuilder.RotateSelected(1);
+                if(GUILayout.Button("Yaw left 90")) level.DragBuilder.RotateSelected(-1);
+                if(GUILayout.Button("Yaw right 90")) level.DragBuilder.RotateSelected(1);
                 GUILayout.EndHorizontal(); GUI.enabled=enabled;
             }
-            GUILayout.Label(level.DragBuilder?(DesignModeSession.Enabled?"Left drag: build | Q/E: rotate | Right drag: view | Wheel: zoom":"Left drag: build | Right drag: view | Wheel: zoom"):"Drag parts / rotation wheel | Del: detach | Tab: test / return");
+            GUILayout.Label(level.DragBuilder?(DesignModeSession.Enabled?"Hold: drag | Shift+click: disconnect | Q/E roll, W/S pitch, A/D yaw | Wheel: held depth / view zoom":"Left drag: build | Right drag: view | Wheel: zoom"):"Drag parts / rotation wheel | Del: detach | Tab: test / return");
             GUILayout.EndArea(); GUI.matrix=old;
         }
         void ChallengeGUI()

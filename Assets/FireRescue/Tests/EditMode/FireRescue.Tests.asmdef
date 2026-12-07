@@ -1,1 +1,1 @@
-{"name":"FireRescue.Tests","references":["FireRescue.Runtime","PhysicalAssembly.Runtime"],"includePlatforms":["Editor"],"optionalUnityReferences":["TestAssemblies"]}
+{"name":"FireRescue.Tests","references":["FireRescue.Runtime","PhysicalAssembly.Runtime","FireRescue.LevelTools"],"includePlatforms":["Editor"],"optionalUnityReferences":["TestAssemblies"]}

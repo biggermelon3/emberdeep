@@ -36,7 +36,9 @@ namespace FireRescue
         public const int MaximumGrass=64, GrassSeed=2000;
         readonly float[] grassFlameClock=new float[MaximumGrass], grassSmokeClock=new float[MaximumGrass];
         // Smoke leans downwind (§4.2): horizontal metres per second per unit of wind strength. *tune*
-        public const float SmokeLean=.07f, FlameLean=.022f;
+        // Round 2 (owner 2026-12-05, item 20): 2.5x the old .07/.022 (flames ~18 -> ~40 deg at full wind); embers drift
+        // further still and live longer in wind (EmberWindLife x strength), so a few ride well downwind.
+        public const float SmokeLean=.17f, FlameLean=.055f, EmberLean=.2f, EmberWindLife=.8f;
         public Vector3 LastWind { get; private set; }
         // Tilted board (EmberdeepPlayArea, LoopSpec §10): flames, smoke, embers and splashes rise along the BOARD's up, so
         // they stand with the trees; a world-up flame on a 30 deg board leans 30 deg against every tree and reads as a
@@ -167,6 +169,10 @@ namespace FireRescue
                 }
             }
         }
+        // Item 4 (2026-12-06): a tree's fire follows its height (FireRun.Tree.Height, its look): the flames' foot (arena
+        // units, .3 over its ground at Height 1) and how high its bough tongues, smoke and embers start, x FlameScale.
+        public static float FlameScale(FireRun.Tree tree)=>tree!=null?Mathf.Clamp(tree.Height,.5f,2):1;
+        public static Vector3 FlameFoot(FireRun.Tree tree)=>tree.Position+Vector3.up*(.3f*FlameScale(tree)-FireRun.TrunkColumn);
         static void Emit(ParticleSystem system,Vector3 at,Vector3 velocity,Vector3 size,Color color,float lifetime,uint seed=0)
         {system.Emit(new ParticleSystem.EmitParams{position=at,velocity=velocity,startSize3D=size,startColor=color,startLifetime=lifetime,randomSeed=seed},1);}
         public void Tick(FireRun run,Transform arena,WaterJet jet,float dt)
@@ -179,8 +185,10 @@ namespace FireRescue
             TickCelebration(dt);
             for(int i=0;i<steamClock.Length;i++)steamClock[i]=Mathf.Max(0,steamClock[i]-dt);
             glowClock+=dt;bool emitGlow=glowClock>=.08f;if(emitGlow)glowClock=0;
-            // World-space wind push for smoke, flames and embers (zero when calm or in the legacy flow).
-            var wind=run.BoardRules?arena.TransformDirection(run.WindDirection)*run.WindStrength:Vector3.zero;LastWind=wind;
+            // World-space wind push for smoke, flames and embers (zero when calm or in the legacy flow): the eased wind the
+            // crowns lean by (EmberdeepWind) when its driver runs, so a shift turns the fire with the trees; else the sim's.
+            var wind=!run.BoardRules?Vector3.zero:EmberdeepWind.Active?EmberdeepWind.World:arena.TransformDirection(run.WindDirection)*run.WindStrength;LastWind=wind;
+            float gale=Mathf.Clamp01(wind.magnitude);
             for(int i=0;i<Mathf.Min(run.Trees.Length,flameClock.Length);i++)
             {
                 var tree=run.Trees[i];
@@ -190,7 +198,7 @@ namespace FireRescue
                 // A burning tree never reads as out: Heat only scales the fire above a readable
                 // floor, and water damps it rather than hiding it. Only Heat 0 (Saved) puts it out.
                 float heat01=Mathf.Clamp01(tree.Heat/100), intensity=Mathf.Lerp(MinimumFlame,1,heat01), wet=Mathf.Clamp01(tree.Wetness);
-                var at=arena.TransformPoint(tree.Position-Vector3.up*.4f);
+                float tall=FlameScale(tree);var at=arena.TransformPoint(FlameFoot(tree)); // item 4: up its own tree
                 flameClock[i]+=dt*(18+16*intensity)*(1-.3f*wet);
                 while(flameClock[i]>=1)
                 {
@@ -198,7 +206,7 @@ namespace FireRescue
                     var offset=Random.insideUnitCircle*.024f;
                     // Soft tongues lick up from the trunk foot and out of the boughs, so the whole
                     // tree reads as alight instead of carrying one column of fire over its crown.
-                    float lift=Random.value<.4f?Random.Range(0,.02f):Random.Range(.025f,.095f);
+                    float lift=Random.value<.4f?Random.Range(0,.02f):Random.Range(.025f,.095f)*tall;
                     // Bough flames sit on the viewer's side of the canopy; at the trunk axis the
                     // foliage would hide them.
                     if(lift>.02f)
@@ -212,9 +220,9 @@ namespace FireRescue
                         new Vector3(.058f,.108f,.058f)*scale,Color.white,Random.Range(.32f,.6f),(uint)(i+1));
                 }
                 smokeClock[i]+=dt*2.2f*intensity*(1-.5f*wet);
-                if(smokeClock[i]>=1){smokeClock[i]--;Emit(smoke,at+BoardUp*.115f,BoardTilt*new Vector3(.012f,.075f,.006f)+wind*SmokeLean,Vector3.one*Random.Range(.045f,.07f),Color.white,Random.Range(.65f,1.1f));}
+                if(smokeClock[i]>=1){smokeClock[i]--;Emit(smoke,at+BoardUp*(.115f*tall),BoardTilt*new Vector3(.012f,.075f,.006f)+wind*SmokeLean,Vector3.one*Random.Range(.045f,.07f),Color.white,Random.Range(.65f,1.1f));}
                 emberClock[i]+=dt*2.5f*intensity*(1-.5f*wet);
-                if(emberClock[i]>=1){emberClock[i]--;Emit(embers,at+BoardUp*.05f,BoardTilt*new Vector3(Random.Range(-.05f,.05f),Random.Range(.14f,.28f),Random.Range(-.05f,.05f))+wind*SmokeLean,Vector3.one*.006f,Color.white,Random.Range(.35f,.8f));}
+                if(emberClock[i]>=1){emberClock[i]--;Emit(embers,at+BoardUp*(.05f*tall),BoardTilt*new Vector3(Random.Range(-.05f,.05f),Random.Range(.14f,.28f),Random.Range(-.05f,.05f))+wind*EmberLean,Vector3.one*.006f,Color.white,Random.Range(.35f,.8f)*(1+EmberWindLife*gale));}
                 if(emitGlow)Emit(glow,arena.TransformPoint(tree.Position-Vector3.up*.68f),Vector3.zero,Vector3.one*(.10f+.04f*intensity),new Color(1,.22f,.015f,.1f*intensity*(1-.5f*wet)),.11f);
             }
             TickGrassFire(run,arena,wind,dt,emitGlow);
@@ -292,7 +300,7 @@ namespace FireRescue
             int patches=Mathf.Min(run.Grass.Length,MaximumGrass);
             for(int g=0;g<patches;g++)
             {
-                var patch=run.Grass[g];var ground=arena.TransformPoint(new Vector3(patch.Position.x,.02f,patch.Position.z));
+                var patch=run.Grass[g];var ground=arena.TransformPoint(new Vector3(patch.Position.x,patch.Position.y-EmberdeepBoardTuning.GrassHeight+.02f,patch.Position.z));
                 float wetGlow=EmberdeepBoardTuning.WetLook(patch.Wetness);
                 if(wetGlow>0 && emitGlow)Emit(glow,ground,Vector3.zero,Vector3.one*.06f,new Color(.25f,.7f,1,.06f*wetGlow),.11f);
                 if(patch.State!=TreeState.Burning)continue;
@@ -347,12 +355,13 @@ namespace FireRescue
             {
                 int current=ageOrder[i];var a=jet.Packets[current];
                 if(a.Delivery!=FireDelivery.Foam && a.Delivery!=FireDelivery.Fan)continue;
-                // At160 packets/s, .04s admits the next sample in a five-lane fan.
+                // At 160 packets/s, .04 s admits the next sample in a five-lane stream; the Rain Fan's seven lanes (2026-12-06)
+                // put .044 s between a lane's samples, so the fan links up to .06 s.
                 // A released trigger, pulse cooldown, changing source or tool never gets bridged.
                 for(int j=i+1;j<count;j++)
                 {
                     int candidate=ageOrder[j];var b=jet.Packets[candidate];float gap=b.Age-a.Age;
-                    if(gap>.04f)break;
+                    if(gap>(a.Delivery==FireDelivery.Fan?.06f:.04f))break;
                     if(gap<.001f || b.Delivery!=a.Delivery || Mathf.Abs(a.Radius-b.Radius)>.001f || Mathf.Abs(a.Wetness-b.Wetness)>.001f)continue;
                     if(CrossesRelease(a.Delivery,streamClock-b.Age,streamClock-a.Age))continue;
                     if((launchOrigins[current]-launchOrigins[candidate]).sqrMagnitude>.0004f || Vector3.Dot(launchDirections[current],launchDirections[candidate])<.9998f)continue;
@@ -459,14 +468,7 @@ namespace FireRescue
                 celebrationBurstClock--;
                 var crown=celebrationCrowns[(celebrationPattern*7+3)%celebrationCrowns.Length];
                 var centre=crown+celebrationUp*(.10f+.05f*(celebrationPattern%3));
-                var color=Festive[celebrationPattern%Festive.Length];celebrationPattern++;
-                for(int i=0;i<18;i++)
-                {
-                    // An even shell of sparks, like a small firework over the tree.
-                    float y=1-(i+.5f)/9f,ring=Mathf.Sqrt(Mathf.Max(0,1-y*y)),angle=i*2.399963f;
-                    var direction=new Vector3(Mathf.Cos(angle)*ring,y*.7f+.3f,Mathf.Sin(angle)*ring);
-                    Emit(sparks,centre,direction*Random.Range(.16f,.26f),Vector3.one*Random.Range(.008f,.013f),color,Random.Range(.65f,1f));
-                }
+                Firework(centre,celebrationPattern++);
             }
             celebrationDriftClock+=dt*46;
             while(celebrationDriftClock>=1)
@@ -477,6 +479,26 @@ namespace FireRescue
                 Emit(sparks,crown+offset,celebrationUp*Random.Range(.07f,.16f)+Random.insideUnitSphere*.03f,Vector3.one*Random.Range(.004f,.008f),
                     Festive[Random.Range(0,Festive.Length)],Random.Range(.8f,1.3f));
             }
+        }
+        internal void Firework(Vector3 centre,int pattern)
+        {
+            var color=Festive[pattern%Festive.Length];
+            for(int i=0;i<18;i++)
+            {
+                // An even shell of sparks, like a small firework over the tree.
+                float y=1-(i+.5f)/9f,ring=Mathf.Sqrt(Mathf.Max(0,1-y*y)),angle=i*2.399963f;
+                var direction=new Vector3(Mathf.Cos(angle)*ring,y*.7f+.3f,Mathf.Sin(angle)*ring);
+                Emit(sparks,centre,direction*Random.Range(.16f,.26f),Vector3.one*Random.Range(.008f,.013f),color,Random.Range(.65f,1f));
+            }
+        }
+        internal void RewardSpark(Vector3 point,bool arrived)
+        {
+            var gold=Festive[0];
+            Emit(sparks,point,Vector3.zero,Vector3.one*(arrived?.028f:.019f),gold,arrived?.30f:.21f);
+            if(arrived)
+                for(int i=0;i<6;i++)
+                    Emit(sparks,point,BoardTilt*(Quaternion.AngleAxis(i*60,Vector3.forward)*Vector3.up)*.065f,
+                        Vector3.one*.007f,gold,.22f);
         }
         public void Rescue(Vector3 point,int combo)
         {

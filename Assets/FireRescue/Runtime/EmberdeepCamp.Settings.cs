@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using PhysicalAssembly;
 using UnityEngine;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
 
 namespace FireRescue
 {
@@ -20,12 +22,15 @@ namespace FireRescue
     //   RECENTER: re-places the camp menu;
     //   SHOW HINTS: brings the first-time hand hints back (EmberdeepFirstHints.ResetAll); dimmed while none has been
     //     used up yet (EmberdeepFirstHints.AllFresh). Requested by the rim/hints session, 2026-11-22.
+    //   LANGUAGE (top row, owner 2026-12-06): ENGLISH / 中文 (EmberdeepLanguage), switches at once and is remembered. Each
+    //     name reads in its own language and face in both (EmberdeepLocalizedText.Native), so it can always be found.
     public sealed partial class EmberdeepCamp
     {
-        // Six rows (TILT joined on 2026-11-22): the title and first row moved up and the step tightened from .075 so the
-        // last row still clears RECENTER / BACK (.0175 gap; rows .018 apart, ~1.5 deg at the menu's distance).
-        public const float SettingsTitleY=.215f,SettingsRowY=.155f,SettingsRowStep=.068f,SettingsBottomY=-.255f;
-        public const float TrackLeft=-.115f,TrackRight=.195f,ControlHeight=.05f;
+        // Seven rows (TILT joined on 2026-11-22, LANGUAGE on 2026-12-06): the step tightened from .068 and the controls from
+        // .05 tall so the last row still clears RECENTER / BACK (.014 gap) and the pills keep above the pinch hint; rows
+        // .0125 apart (~1.2 deg at the menu's distance), every target still over 3 cm.
+        public const float SettingsTitleY=.215f,SettingsRowY=.158f,SettingsRowStep=.0585f,SettingsBottomY=-.258f;
+        public const float TrackLeft=-.115f,TrackRight=.195f,ControlHeight=.046f;
         const float IconX=-.405f,LabelLeft=-.38f,LabelWidth=.16f,MinusX=-.18f,PlusX=.26f,ValueX=.36f;
         public const float ControlZ=-.03f;
         sealed class SliderRow
@@ -35,8 +40,8 @@ namespace FireRescue
             public Action Commit;public EmberdeepSlider Slider;
         }
         readonly List<SliderRow> sliders=new();
-        WorkshopButton waterLeftButton,waterRightButton,flatButton,tiltedButton;
-        TextMesh waterLeftLabel,waterRightLabel,flatLabel,tiltedLabel;
+        WorkshopButton waterLeftButton,waterRightButton,flatButton,tiltedButton,englishButton,chineseButton;
+        TextMesh waterLeftLabel,waterRightLabel,flatLabel,tiltedLabel,englishLabel,chineseLabel;
         TextMesh showHintsLabel,lastControlLabel;
         // The knob grows while it is held, so the grab reads at arm's length.
         public const float KnobHeld=1.35f;
@@ -54,6 +59,12 @@ namespace FireRescue
             trackMaterial=new Material(boardMaterial);trackMaterial.SetColor("_BaseColor",new Color(.05f,.10f,.11f));
             Text(settingsPage,"SETTINGS",new Vector3(0,SettingsTitleY,-.035f),.02f,Color.white);
             float y=SettingsRowY;
+            RowLabel("LANGUAGE",SettingsIcons.Language,y);
+            englishButton=Control(settingsPage,"Language English","ENGLISH",new Vector3(-.04f,y,ControlZ),new Vector2(.22f,ControlHeight),()=>SetLanguage(EmberdeepLanguage.English),null,.0135f);
+            englishLabel=EmberdeepLocalizedText.Native(lastControlLabel,EmberdeepLanguage.English,EmberdeepLocalizedText.Role.Caps);
+            chineseButton=Control(settingsPage,"Language Chinese",ChineseName,new Vector3(.2f,y,ControlZ),new Vector2(.22f,ControlHeight),()=>SetLanguage(EmberdeepLanguage.Chinese),null,.0135f);
+            chineseLabel=EmberdeepLocalizedText.Native(lastControlLabel,EmberdeepLanguage.Chinese,EmberdeepLocalizedText.Role.Caps);
+            y-=SettingsRowStep;
             Slider("Height","HEIGHT",SettingsIcons.Height,y,()=>EmberdeepPlayArea.Height01,EmberdeepPlayArea.SetHeight01,EmberdeepPlayArea.NudgeHeight,
                 ()=>Centimetres(EmberdeepPlayArea.Height-EmberdeepPlayArea.DefaultHeight),EmberdeepPlayArea.DefaultHeight01,
                 t=>EmberdeepPlayArea.SetHeight01(t,false),EmberdeepPlayArea.Commit,EmberdeepPlayArea.HeightSteps);
@@ -80,6 +91,7 @@ namespace FireRescue
             showHintsLabel=lastControlLabel;
             Control(settingsPage,"Back","BACK",new Vector3(BottomPillStep,SettingsBottomY,ControlZ),new Vector2(BottomPillWidth,.055f),()=>ShowPage(MenuPage.Main),EmberdeepUiIcons.Back);
             EmberdeepWaterHand.Changed+=RefreshSettings;EmberdeepPlayArea.Changed+=RefreshSettings;EmberdeepFirstHints.Reset+=RefreshSettings;
+            EmberdeepLanguage.Changed+=RefreshSettings;LocalizationSettings.SelectedLocaleChanged+=LocaleChanged;
             RefreshSettings();
         }
         void Slider(string name,string label,Mesh icon,float y,Func<float> get01,Action<float> set01,Action<int> nudge,Func<string> format,float defaultTick,
@@ -156,6 +168,10 @@ namespace FireRescue
             row.Set01(TrackValue(end.x));RefreshSettings();
         }
         void SetWaterHand(bool left){EmberdeepWaterHand.Set(left);RefreshSettings();}
+        // The Chinese option's name, in Chinese in both languages.
+        public const string ChineseName="\u4e2d\u6587";
+        void SetLanguage(string code){EmberdeepLanguage.Set(code);RefreshSettings();}
+        void LocaleChanged(Locale _)=>RefreshSettings();
         void SetTilted(bool tilted){EmberdeepPlayArea.SetTilted(tilted);RefreshSettings();}
         public void RefreshSettings()
         {
@@ -171,6 +187,7 @@ namespace FireRescue
             }
             EmberdeepForestUi.Pair(waterLeftButton,waterLeftLabel,waterRightButton,waterRightLabel,EmberdeepWaterHand.Left);
             EmberdeepForestUi.Pair(flatButton,flatLabel,tiltedButton,tiltedLabel,!EmberdeepPlayArea.Tilted);
+            EmberdeepForestUi.Pair(englishButton,englishLabel,chineseButton,chineseLabel,!EmberdeepLanguage.IsChinese);
             // Nothing to bring back: the label dims (the button still works).
             ShowHintsDimmed=EmberdeepFirstHints.AllFresh;
             if(showHintsLabel)showHintsLabel.color=ShowHintsDimmed?HintsDimmed:Color.white;
@@ -183,11 +200,13 @@ namespace FireRescue
         void ReleaseSettings()
         {
             EmberdeepWaterHand.Changed-=RefreshSettings;EmberdeepPlayArea.Changed-=RefreshSettings;EmberdeepFirstHints.Reset-=RefreshSettings;
+            EmberdeepLanguage.Changed-=RefreshSettings;LocalizationSettings.SelectedLocaleChanged-=LocaleChanged;
             if(iconMaterial)Destroy(iconMaterial);if(trackMaterial)Destroy(trackMaterial);
         }
 
-        // Flat two-sided icons in a unit square, like EmberdeepUiIcons.
-        static class SettingsIcons
+        // Flat two-sided icons in a unit square, like EmberdeepUiIcons. Internal: the fireground's settings panel uses MUSIC
+        // and SOUND too (FireRescueGame.Settings.cs).
+        internal static class SettingsIcons
         {
             static readonly Dictionary<string,Mesh> cache=new();
             public static Mesh Minus=>Get("minus",()=>Build(Rect(-.34f,-.07f,.68f,.14f)));
@@ -204,6 +223,9 @@ namespace FireRescue
                 Circle(new(-.42f,-.34f),.07f,.07f,10)));
             public static Mesh Music=>Get("music",()=>Build(Circle(new(-.16f,-.3f),.18f,.14f,16),Rect(-.01f,-.3f,.09f,.78f),
                 new[]{new Vector2(.08f,.48f),new Vector2(.38f,.3f),new Vector2(.38f,.16f),new Vector2(.08f,.32f)}));
+            // A globe: rim, one meridian, the equator.
+            public static Mesh Language=>Get("language",()=>BuildWithStrips(new[]{Rect(-.44f,-.035f,.88f,.07f)},
+                new[]{Ring(.46f,.46f,.08f,32),Ring(.2f,.46f,.07f,24)}));
             public static Mesh Speaker=>Get("speaker",()=>BuildWithStrips(new[]{Rect(-.48f,-.14f,.2f,.28f),new[]{new Vector2(-.28f,-.14f),new Vector2(-.28f,.14f),new Vector2(.02f,.4f),new Vector2(.02f,-.4f)}},
                 new[]{Arc(.18f,.26f),Arc(.34f,.42f)}));
             static Mesh Get(string key,Func<Mesh> build)
@@ -219,6 +241,13 @@ namespace FireRescue
             {
                 const int n=8;var p=new Vector2[(n+1)*2];
                 for(int i=0;i<=n;i++){float a=Mathf.Lerp(-.9f,.9f,i/(float)n);var d=new Vector2(Mathf.Cos(a),Mathf.Sin(a));p[i]=new Vector2(.06f,0)+d*outer;p[p.Length-1-i]=new Vector2(.06f,0)+d*inner;}
+                return p;
+            }
+            // A closed ring about the origin, w thick, as a strip: outer points 0..n, then inner points n..0.
+            static Vector2[] Ring(float rx,float ry,float w,int n)
+            {
+                var p=new Vector2[(n+1)*2];
+                for(int i=0;i<=n;i++){float a=i*Mathf.PI*2/n;var d=new Vector2(Mathf.Cos(a),Mathf.Sin(a));p[i]=new Vector2(d.x*rx,d.y*ry);p[p.Length-1-i]=new Vector2(d.x*(rx-w),d.y*(ry-w));}
                 return p;
             }
             // Convex outlines fan from their centre; arcs are strips of outer/inner pairs. Both windings.

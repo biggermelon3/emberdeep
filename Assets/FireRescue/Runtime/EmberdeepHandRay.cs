@@ -53,6 +53,13 @@ namespace FireRescue
         public Sample Read(MetaShadowPlayer provider,bool left)
         {
             if(!provider)return Invalid();
+            if (provider.ReadController(left,out var pad))
+            {
+                var sampleRay=new Ray(pad.AimPose.position,pad.AimPose.forward);
+                var controller=Sample.WithSelect(sampleRay,pad.TriggerHeld?1:0,pad.TriggerHeld,pad.PinchSpan);
+                controller.Source=MetaShadowPlayer.AimSource.System;
+                return controller;
+            }
             if(!provider.UsesPortableGrip && !Sighted(provider,left))return Invalid();
             if(!provider.ReadMenuHand(left,out var palm,out var pointer,out var pinch,out bool pinchAvailable,out var detail))
                 return Invalid();

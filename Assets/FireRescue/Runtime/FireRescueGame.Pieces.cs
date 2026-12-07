@@ -6,27 +6,28 @@ using UnityEngine.InputSystem;
 namespace FireRescue
 {
     // LoopSpec §5 pieces and §6 Plan look, game side (workstream L3). Spell flow only.
-    // - Pieces are taken from the tray by hand (EmberdeepPieceGrasp: a pinch or a grab near the piece's visible box, with a
-    //   hover highlight first) and set on a square with a placement ghost; never by ray (the hand ray is off in Plan and
-    //   Fight anyway, §11b). In Plan a placed piece can be picked up again, by the same rules.
-    // - An excavator's line is drawn with an index fingertip: touch the excavator with the tip (the palm and thumb stay
-    //   away, so a grab or pinch still picks it up), trace across the squares, lift the finger to finish.
-    // - The plane token appears in the tray once the charge is full (fight only); its drop line follows the yaw of the
-    //   hand that carries it.
+    // - Water towers are taken from the tray by hand (EmberdeepPieceGrasp: a pinch or a grab near the tower's visible box,
+    //   with a hover highlight first) and set in the middle of a tile with a placement ghost (tile centres, ember-towers3
+    //   2026-12-05): the tile under the tower, outlined; a tile no tower takes shows red. Never by ray (the hand ray is off in
+    //   Plan and Fight anyway, §11b). In Plan a placed tower can be picked up again, by the same rules.
+    // - Letting go (item 10, 2026-12-05): the tower goes where the ghost was DropLookBack before the hand opened (opening
+    //   moves the fingers, and the ghost with them), and the hand can't take it straight back (EmberdeepPieceGrasp re-take
+    //   guard).
     // - Interplay (headset test 3): a sheep and a piece within the same hand's reach go to the nearer (Rival /
     //   PieceClaimsHand); the bell never takes a carrying hand (PieceOwnsHand); palm water never comes from a hand that
     //   carries, is about to take, or has just let go of a piece (PieceBlocksWater); a hand in the pump's strike zone never
     //   takes a piece.
     // - The tower tip (headset test 3): a short text over the tray's first tower in Plan, until a tower is set down.
-    // - Desktop: drag with the mouse (Q/E turn the plane line), drag from an excavator to draw. Tests use CarryPiece /
-    //   MoveCarried / DropCarried / DrawLine, or synthetic hands through SetScriptPieceHands (the tracked-hand path).
+    // - Item 17 (2026-12-05): while the level select or the shop is open the frame stops before the pieces' tick; the
+    //   pieces still render then, hidden (RenderBoardPiecesBlocked), so no tray tower or freshly built tower lingers.
+    // - Desktop: drag with the mouse. Tests use CarryPiece / MoveCarried / DropCarried, or synthetic hands through
+    //   SetScriptPieceHands (the tracked-hand path).
     public sealed partial class FireRescueGame
     {
-        public const float DrawStartRadius=.045f; // m: fingertip to the excavator to start a line
-        public const float DrawCeiling=2.6f;      // arena units (~21 cm) above the board: lift the tip past this to finish
         public const float CarryHeight=.35f;      // arena units: a mouse-carried piece floats this far over the board
         public const float CarrySnap=25;          // 1/s: a taken piece glides into the fingers instead of jumping
         public const float ReleaseSpraySeconds=.35f; // an opening hand is both the release and the spray: hold the water this long
+        public const float DropLookBack=.1f;      // s: a hand's release drops the tower where it was carried this long before
         const int DesktopHand=2,ScriptHand=3; // the mouse, and tests/dev calls (never touched by the mouse path)
         EmberdeepPieceView pieceView;EmberdeepPlanLook planLook;
         readonly EmberdeepPieceGrasp pieceGrasp=new EmberdeepPieceGrasp();
@@ -39,15 +40,22 @@ namespace FireRescue
         public EmberdeepPlanLook PlanLook=>planLook;
         public EmberdeepPieceGrasp PieceGrasp=>pieceGrasp;
         public int CarriedPiece {get;private set;}=-1;
-        public int GhostSquare {get;private set;}=-1;
-        public FirePlaceBlock GhostBlock {get;private set;}=FirePlaceBlock.NoSquare;
-        public float CarriedYaw {get;private set;}
-        public int DrawingPiece {get;private set;}=-1;
+        // The spot (FireRun.Spots) the carried tower would go on, or -1; GhostTile: with no spot under it, the board tile
+        // it is over (a red ghost: no tower goes there), or -1.
+        public int GhostSpot {get;private set;}=-1;
+        public int GhostTile {get;private set;}=-1;
+        public FirePlaceBlock GhostBlock {get;private set;}=FirePlaceBlock.NoSpot;
+        // Tower v2 (2026-12-04): what a carried tower would face on the ghost spot (red / amber ghost, warning pin).
+        public TowerRisk GhostRisk {get;private set;}
         public int PiecesPlaced {get;private set;}
-        Vector3 carriedWorld,grabLocal;int carryHand=-1,drawHand=-1;float drawLost;
+        // The spot the last hand release dropped on (or tried to), from the trail DropLookBack back: tests.
+        public int LastDropSpot {get;private set;}=-1;
+        Vector3 carriedWorld,grabLocal;int carryHand=-1;
+        // Where the carried tower was over the last moments (piece clock, world point), for the release (DropLookBack).
+        readonly List<(float time,Vector3 world)> carryTrail=new List<(float,Vector3)>();float pieceClock;
         // Time stopped (Plan): FireRescueGame.Hands.cs holds the environment clock with it.
         bool PlanFrozen=>planLook && planLook.Planning;
-        bool PieceOwnsHand(int hand)=>pieceGrasp.OwnsHand(hand) || drawHand==hand || carryHand==hand;
+        bool PieceOwnsHand(int hand)=>pieceGrasp.OwnsHand(hand) || carryHand==hand;
         // Also a hand about to take a piece: hovering one nearer than any sheep it could grab (the sheep pass leaves it).
         bool PieceClaimsHand(int hand)=>PieceOwnsHand(hand) || hand>=0 && hand<2 && pieceGrasp.Hover(hand)>=0;
         // Palm water (FireRescueGame.Magic.cs) checks this for the water hand.
@@ -66,7 +74,7 @@ namespace FireRescue
             pieceView.Bind(Run);pieceView.Build(Run);
             if(!planBanner){planBanner=new GameObject("Plan banner").AddComponent<EmberdeepPlanBanner>();planBanner.transform.SetParent(pieceView.transform,false);planBanner.Bind(PlanBannerFrame);}
             planBannerWas=false; // every level build (a retry from the pause panel too) opens with the PLAN card
-            pieceGrasp.Reset();CarriedPiece=-1;carryHand=-1;DrawingPiece=drawHand=-1;GhostSquare=-1;desktopHover=-1;
+            pieceGrasp.Reset();CarriedPiece=-1;carryHand=-1;GhostSpot=GhostTile=-1;desktopHover=-1;carryTrail.Clear();
         }
 
         // Update, every live frame in Plan and Fight (after the rim input), before the fight sim ticks.
@@ -76,48 +84,48 @@ namespace FireRescue
             bool active=Run.BoardRules && Run.HasPieces && (Run.Phase==FirePhase.Preparing || Run.Phase==FirePhase.Fighting);
             if(!active){CancelCarry();pieceGrasp.Reset();desktopHover=-1;}
             else if(scriptHandsSet)StepPieceHands(scriptLeft,scriptRight,dt);
-            else if(Player.IsXR){ReadPieceHands();StepPieceHands(pieceHands[0],pieceHands[1],dt);}
+            else if(Player.IsXR)StepPieceHands(pieceHands[0],pieceHands[1],dt);
             else DesktopPieces();
             RenderBoardPieces(dt);
         }
-        void RenderBoardPieces(float dt)
+        // Item 17: Update stops before TickBoardPieces while a panel owns the frame (FireRescueGame.cs). With the level select
+        // or the shop open the pieces still render, hidden (nothing carried, no hover, no tip, no warning pin).
+        void RenderBoardPiecesBlocked()
+        {
+            if(!pieceView || !(LevelSelectOpen || ShopOpen))return;
+            CancelCarry();pieceGrasp.Reset();desktopHover=-1;
+            RenderBoardPieces(Time.unscaledDeltaTime,true);
+        }
+        void RenderBoardPieces(float dt,bool hidden=false)
         {
             if(!pieceView)return;
             var board=RimHud && RimHud.Built?RimHud.Board:EmberdeepRimHud.DefaultBoard;
             var carry=EmberdeepPieceView.Carry.None;
-            if(CarriedPiece>=0)
+            if(CarriedPiece>=0 && !hidden)
             {
-                carry.Id=CarriedPiece;carry.Local=Arena.InverseTransformPoint(carriedWorld);carry.Square=GhostSquare;
-                carry.Valid=GhostBlock==FirePlaceBlock.None;carry.Yaw=CarriedYaw;
+                carry.Id=CarriedPiece;carry.Local=Arena.InverseTransformPoint(carriedWorld);carry.Spot=GhostSpot;carry.Tile=GhostTile;
+                carry.Valid=GhostBlock==FirePlaceBlock.None;carry.Risk=GhostRisk;
             }
-            carry.Drawing=DrawingPiece;
-            if(scriptHandsSet || Player.IsXR){carry.Hover0=pieceGrasp.Hover(0);carry.Hover1=pieceGrasp.Hover(1);}
-            else carry.Hover0=CarriedPiece<0 && DrawingPiece<0?desktopHover:-1;
-            pieceView.Render(Run,board,carry,Player?Player.ViewCamera:null,dt);
-            RenderTowerTip();
-            // Dug trees are gone (dirt), and water can no longer land on them.
-            for(int i=0;i<trees.Count && i<Run.Trees.Length;i++)
+            // The warning pin over the ghost (EmberdeepTreeReadout): only where the tower may go down; cleared the frame it
+            // is set down, moved off or let go.
+            if(TreeReadout)
             {
-                bool shown=Run.Trees[i].State!=TreeState.Cleared;
-                if(trees[i].Root && trees[i].Root.gameObject.activeSelf!=shown)trees[i].Root.gameObject.SetActive(shown);
+                bool warn=!hidden && CarriedPiece>=0 && carry.Valid && GhostSpot>=0 && GhostRisk!=TowerRisk.Safe;
+                TreeReadout.SetTowerPreview(warn?Run.Spots[GhostSpot]:Vector3.zero,warn?GhostRisk:TowerRisk.Safe);
             }
-            // The rim's plane-charge ring (EmberdeepRimHud): on the plane's levels, empty while the plane is out. Written when
-            // the run's values change, so anything else that drives the ring (a capture, a demo) isn't overwritten every frame.
-            if(RimHud)
+            if(!hidden)
             {
-                bool available=Run.PlaneEarnable && (Run.Phase==FirePhase.Preparing || Run.Phase==FirePhase.Fighting);
-                float charge=Run.PlaneState==FireRun.PlaneStage.None?Run.PlaneCharge01:0;
-                if(RimHud!=ringHud || available!=ringAvailable){RimHud.PlaneAvailable=ringAvailable=available;}
-                if(RimHud!=ringHud || Mathf.Abs(charge-ringCharge)>1e-4f){RimHud.PlaneCharge01=ringCharge=charge;}
-                ringHud=RimHud;
+                if(scriptHandsSet || Player.IsXR){carry.Hover0=pieceGrasp.Hover(0);carry.Hover1=pieceGrasp.Hover(1);}
+                else carry.Hover0=CarriedPiece<0?desktopHover:-1;
             }
+            pieceView.Render(Run,board,carry,Player?Player.ViewCamera:null,dt,hidden);
+            if(hidden){if(pieceView.Tip)pieceView.Tip.Hide();}
+            else RenderTowerTip();
         }
-        EmberdeepRimHud ringHud;bool ringAvailable;float ringCharge;
 
         // ---- PLAN banner (headset test 4) ------------------------------------------------------------------------------
-        // Each level's Plan opens with the PLAN card over the tray; it shrinks to a small tag on the tray's front edge after
-        // EmberdeepPlanBanner.BigSeconds and goes with the bell (the countdown) or the end of Plan. The tower tip waits
-        // until the card has shrunk (PlanCardBig).
+        // Each level's Plan shows the PLAN card at the top of the view (round 3, 2026-12-05) until the bell (the countdown)
+        // or the end of Plan. The tower tip waits EmberdeepPlanBanner.BigSeconds after it opens (PlanCardBig).
         EmberdeepPlanBanner planBanner;bool planBannerWas;
         public EmberdeepPlanBanner PlanBanner=>planBanner;
         public bool PlanBannerWanted
@@ -127,22 +135,22 @@ namespace FireRescue
                 var cam=Player?Player.ViewCamera:null;
                 return cam && pieceView && PlanFrozen && Run.BoardRules && Run.Phase==FirePhase.Preparing && Run.CountdownRemaining<0
                     && focused && !paused && !acquiringPose && !returningToCamp
-                    && !QuitConfirmationOpen && !PauseOpen && !ShopOpen && !RimBlocksPlay;
+                    && !QuitConfirmationOpen && !PauseOpen && !ShopOpen && !RimBlocksPlay
+                    && !IntroPlaying; // the Plan intro's grey-out (TOWER HILL's tray is its subject): the card waits
             }
         }
-        // The card is up (or still shrinking, or a new Plan's card is about to start): the tower tip holds back.
+        // The card just opened (or a new Plan's card is about to): the tower tip holds back for its first seconds.
         public bool PlanCardBig=>planBanner && PlanBannerWanted
-            && (!planBannerWas || planBanner.Age<EmberdeepPlanBanner.BigSeconds+EmberdeepPlanBanner.ShrinkSeconds);
+            && (!planBannerWas || planBanner.Age<EmberdeepPlanBanner.BigSeconds);
         // Polled by the banner's LateUpdate (EmberdeepPlanBanner.Frame), every frame, whatever Update did.
-        bool PlanBannerFrame(out Vector3 big,out Vector3 front,out Camera eye,out bool hasPieces,out bool restart)
+        bool PlanBannerFrame(out Vector3 ahead,out Camera eye,out bool hasPieces,out bool restart)
         {
-            big=front=default;eye=null;hasPieces=false;restart=false;
+            ahead=default;eye=null;hasPieces=false;restart=false;
             if(!pieceView || !pieceView.Tray || Run==null)return false;
-            bool plan=PlanFrozen && Run.Phase==FirePhase.Preparing;
+            bool plan=PlanFrozen && Run.Phase==FirePhase.Preparing && !IntroPlaying; // after a Plan intro the card opens fresh
             restart=plan && !planBannerWas;planBannerWas=plan;
             if(!PlanBannerWanted)return false;
-            var tray=pieceView.Tray;
-            big=tray.position;front=pieceView.transform.TransformPoint(tray.localPosition+Vector3.back*EmberdeepPieceView.TrayDepth*.5f);
+            ahead=Vector3.ProjectOnPlane(Arena.forward,Vector3.up);
             eye=Player.ViewCamera;hasPieces=Run.Pieces.Length>0;
             return true;
         }
@@ -158,7 +166,7 @@ namespace FireRescue
                 var cam=Player?Player.ViewCamera:null;
                 return cam && pieceView && EmberdeepTowerTip.Needed && Run.BoardRules && Run.Phase==FirePhase.Preparing && Run.CountdownRemaining<0
                     && TowerTipPiece>=0 && pieceView.TrayVisible && focused && !paused && !acquiringPose && !returningToCamp
-                    && !QuitConfirmationOpen && !PauseOpen && !ShopOpen && !RimBlocksPlay && !PlanCardBig;
+                    && !QuitConfirmationOpen && !PauseOpen && !ShopOpen && !RimBlocksPlay && !PlanCardBig && !IntroPlaying;
             }
         }
         void RenderTowerTip()
@@ -202,24 +210,18 @@ namespace FireRescue
         // ---- Carry -----------------------------------------------------------------------------------------------
         bool BeginCarry(int id,int hand)
         {
-            if(CarriedPiece>=0)return false;
-            if(id==EmberdeepPieceView.PlaneId){if(!Run.PlaneReady)return false;}
-            else
-            {
-                if(id<0 || id>=Run.Pieces.Length)return false;
-                var p=Run.Pieces[id];
-                if(p.Placed && !Run.LiftPiece(id))return false; // Plan: picked back up off the board
-                if(p.Used || p.Driving || p.Finished)return false;
-            }
-            CarriedPiece=id;carryHand=hand;GhostSquare=-1;GhostBlock=FirePlaceBlock.NoSquare;
-            if(DrawingPiece==id){DrawingPiece=-1;drawHand=-1;}
+            if(CarriedPiece>=0 || id<0 || id>=Run.Pieces.Length)return false;
+            var p=Run.Pieces[id];
+            if(p.Placed && !Run.LiftPiece(id))return false; // Plan: picked back up off the board
+            if(p.Used)return false;
+            CarriedPiece=id;carryHand=hand;GhostSpot=GhostTile=-1;GhostBlock=FirePlaceBlock.NoSpot;carryTrail.Clear();
             return true;
         }
         // A hand just took the carried piece: it hangs from where the fingers met its box (clamped onto the box, so it
         // glides into a hand that closed a few cm off), carried at full size, upright on the board.
         void HoldFrom(int hand)
         {
-            var root=CarriedPiece==EmberdeepPieceView.PlaneId?pieceView.PlaneToken:pieceView.Piece(CarriedPiece);
+            var root=pieceView.Piece(CarriedPiece);
             var anchor=Arena.InverseTransformPoint(pieceGrasp.Anchor(hand));
             if(!root){grabLocal=Vector3.up*.5f;carriedWorld=pieceGrasp.Anchor(hand);return;}
             var basePoint=Arena.InverseTransformPoint(root.position);float s=Mathf.Max(root.localScale.x,1e-3f);
@@ -229,100 +231,106 @@ namespace FireRescue
         }
         // Where the carried piece's base belongs this frame: the hand's anchor minus the held point.
         Vector3 CarryTarget(int hand)=>Arena.TransformPoint(Arena.InverseTransformPoint(pieceGrasp.Anchor(hand))-grabLocal);
+        // The tile under the carried tower: its spot, or (no spot there) the tile itself for the red ghost. Not over the front
+        // apron (the tray and the sheep's bank) nor past the board's edge: lifting a tower out of the tray shows no ghost.
         void UpdateGhost()
         {
             var local=Arena.InverseTransformPoint(carriedWorld);
-            GhostSquare=local.y>-1 && local.y<8?Run.NearestSquare(local,.8f):-1;
-            GhostBlock=CarriedPiece==EmberdeepPieceView.PlaneId?Run.CanCallPlane(GhostSquare):Run.CanPlace(CarriedPiece,GhostSquare);
+            int tile=local.y>-1 && local.y<8?Run.Board.TileAt(local.x,local.z):-1;
+            if(tile>=0 && (Run.Board.Tiles[tile].Apron || Run.Board.Tiles[tile].OffBoard))tile=-1;
+            GhostSpot=Run.SpotOfTile(tile);GhostTile=GhostSpot<0?tile:-1;
+            GhostBlock=Run.CanPlace(CarriedPiece,GhostSpot);
+            GhostRisk=GhostSpot>=0?Run.TowerRiskAt(GhostSpot):TowerRisk.Safe;
         }
-        // Puts the carried piece down on the ghost square if it fits; otherwise it goes back to the tray.
+        // Puts the carried tower down on the ghost spot if it fits; otherwise it goes back to the tray.
         bool EndCarry()
         {
             if(CarriedPiece<0)return false;
-            UpdateGhost();bool placed=false;
-            if(GhostSquare>=0 && GhostBlock==FirePlaceBlock.None)
-                placed=CarriedPiece==EmberdeepPieceView.PlaneId?Run.CallPlane(GhostSquare,CarriedYaw):Run.PlacePiece(CarriedPiece,GhostSquare);
-            if(placed)
-            {
-                PiecesPlaced++;pieceView.PlayPlace(Arena.TransformPoint(Run.Squares[GhostSquare]));
-                if(CarriedPiece!=EmberdeepPieceView.PlaneId && Run.Pieces[CarriedPiece].Kind==FirePieceKind.Tower)EmberdeepTowerTip.MarkDone();
-            }
-            CarriedPiece=-1;carryHand=-1;GhostSquare=-1;GhostBlock=FirePlaceBlock.NoSquare;
+            UpdateGhost();
+            bool placed=GhostSpot>=0 && GhostBlock==FirePlaceBlock.None && Run.PlacePiece(CarriedPiece,GhostSpot);
+            if(placed){PiecesPlaced++;pieceView.PlayPlace(Arena.TransformPoint(Run.Spots[GhostSpot]));EmberdeepTowerTip.MarkDone();}
+            CarriedPiece=-1;carryHand=-1;GhostSpot=GhostTile=-1;GhostBlock=FirePlaceBlock.NoSpot;GhostRisk=TowerRisk.Safe;carryTrail.Clear();
             return placed;
         }
         void CancelCarry()
         {
             if(carryHand>=0 && carryHand<2)pieceGrasp.Cancel(carryHand);
-            CarriedPiece=-1;carryHand=-1;GhostSquare=-1;DrawingPiece=-1;drawHand=-1;
+            CarriedPiece=-1;carryHand=-1;GhostSpot=GhostTile=-1;GhostRisk=TowerRisk.Safe;carryTrail.Clear();
+        }
+        // Item 10: the carried point DropLookBack ago (the newest sample at least that old; the oldest if the carry is younger).
+        Vector3 CarriedBefore(float seconds)
+        {
+            if(carryTrail.Count==0)return carriedWorld;
+            float at=pieceClock-seconds;var best=carryTrail[0].world;
+            foreach(var s in carryTrail){if(s.time>at+1e-5f)break;best=s.world;}
+            return best;
+        }
+        void Trail(float dt)
+        {
+            carryTrail.Add((pieceClock,carriedWorld));
+            // Keep a little more than DropLookBack (and at least one sample that old).
+            while(carryTrail.Count>2 && carryTrail[1].time<pieceClock-DropLookBack-.15f)carryTrail.RemoveAt(0);
         }
 
         // ---- Hands -------------------------------------------------------------------------------------------------
         // Tracked hands: palm centre and closure (the same sample as the sheep and the pump), fingertips, thumb-index pinch.
-        void ReadPieceHands()
+        void ReadPieceHand(int i,bool poseValid,float pinch,bool pinchValid)
         {
-            for(int i=0;i<2;i++)
+            bool left=i==0;var h=EmberdeepPieceGrasp.Hand.From(toolHands[i]);
+            if(poseValid)
             {
-                bool left=i==0;var h=EmberdeepPieceGrasp.Hand.From(toolHands[i]);
-                if(h.Valid)
+                for(int f=0;f<5;f++)if(hands.TryReadFingertip(left,f,out var tip))h.SetTip(f,tip);
+                if(pinchValid && float.IsFinite(pinch)){h.PinchValid=true;h.Pinch=pinch;}
+                if(hands.ReadController(left,out var pad)){h.PinchPointValid=true;h.PinchPoint=pad.Tip;}
+                else if(h.HasTip(0) && h.HasTip(1)){h.PinchPointValid=true;h.PinchPoint=(h.Thumb+h.Index)*.5f;}
+                else if(!hands.UsesPortableGrip)
                 {
-                    for(int f=0;f<5;f++)if(hands.TryReadFingertip(left,f,out var tip))h.SetTip(f,tip);
-                    if(hands.ReadObjectPose(left,out _,out var pinch,out bool pinchValid) && pinchValid && float.IsFinite(pinch)){h.PinchValid=true;h.Pinch=pinch;}
-                    if(h.HasTip(0) && h.HasTip(1)){h.PinchPointValid=true;h.PinchPoint=(h.Thumb+h.Index)*.5f;}
-                    else if(!hands.UsesPortableGrip)
-                    {
-                        // Pinching tips often drop to low confidence as they meet; Meta still poses them (the pinch reading
-                        // uses the same joints), so the pinch point comes from there.
-                        var tracked=hands.TrackedHand(left);
-                        if(tracked && tracked.GetJointPose(HandJointId.HandThumbTip,out var thumb) && tracked.GetJointPose(HandJointId.HandIndexTip,out var index))
-                        {h.PinchPointValid=true;h.PinchPoint=(thumb.position+index.position)*.5f;}
-                    }
+                    // Pinching tips often drop to low confidence as they meet; Meta still poses them (the pinch reading
+                    // uses the same joints), so the pinch point comes from there.
+                    var tracked=hands.TrackedHand(left);
+                    if(tracked && tracked.GetJointPose(HandJointId.HandThumbTip,out var thumb) && tracked.GetJointPose(HandJointId.HandIndexTip,out var index))
+                    {h.PinchPointValid=true;h.PinchPoint=(thumb.position+index.position)*.5f;}
                 }
-                pieceHands[i]=h;
             }
+            pieceHands[i]=h;
         }
         void StepPieceHands(EmberdeepPieceGrasp.Hand left,EmberdeepPieceGrasp.Hand right,float dt)
         {
+            pieceClock+=Mathf.Max(0,dt);
             pieceHands[0]=left;pieceHands[1]=right;
             pieceCandidates.Clear();
             if(CarriedPiece<0)
-            {
                 for(int i=0;i<Run.Pieces.Length;i++)
                 {
                     var p=Run.Pieces[i];
                     if(!p.Placed || Run.CanLift(i))pieceCandidates.Add(pieceView.GraspBox(i));
                 }
-                if(Run.PlaneReady && pieceView.PlaneToken && pieceView.PlaneToken.gameObject.activeInHierarchy)pieceCandidates.Add(pieceView.GraspBox(EmberdeepPieceView.PlaneId));
-            }
             pieceGrasp.Rival[0]=SheepRival(left);pieceGrasp.Rival[1]=SheepRival(right);
             pieceGrasp.Step(left,right,pieceCandidates,dt,PieceHandBlocked(0,left),PieceHandBlocked(1,right));
             for(int h=0;h<2;h++)
             {
                 if(pieceGrasp.Grabbed[h]>=0)
                 {
-                    // A pinch or grab on an excavator beats a line that hasn't left its square yet.
-                    if(drawHand==h){DrawingPiece=-1;drawHand=-1;}
                     if(BeginCarry(pieceGrasp.Grabbed[h],h))HoldFrom(h);else pieceGrasp.Cancel(h);
                 }
                 if(pieceGrasp.Released[h]>=0)
                 {
                     pieceReleasedAt[h]=Time.unscaledTime;
-                    if(carryHand==h){carriedWorld=CarryTarget(h);EndCarry();}
+                    // Opening the hand moves the fingers: the tower goes where it was carried a moment before.
+                    if(carryHand==h){carriedWorld=CarriedBefore(DropLookBack);EndCarryFromHand();}
                 }
             }
             if(carryHand>=0 && carryHand<2 && pieceGrasp.OwnsHand(carryHand))
             {
                 carriedWorld=Vector3.Lerp(carriedWorld,CarryTarget(carryHand),1-Mathf.Exp(-Mathf.Max(dt,0)*CarrySnap));
-                if(CarriedPiece==EmberdeepPieceView.PlaneId)CarriedYaw=HandYaw(carryHand);
-                UpdateGhost();
+                UpdateGhost();Trail(dt);
             }
             else if(carryHand>=0 && carryHand<2)CancelCarry();
-            TickFingerDrawing(left,right,dt);
         }
+        void EndCarryFromHand(){UpdateGhost();LastDropSpot=GhostSpot;EndCarry();}
         bool PieceHandBlocked(int h,in EmberdeepPieceGrasp.Hand hand)
         {
             if(sheepInteraction.OwnsHand(h) || SpellOwnsHand(h) || (palmMagic.Casting && h==WaterHand) || (carryHand>=0 && carryHand!=h))return true;
-            // Drawing a line that has left the excavator's square: the finger is busy.
-            if(drawHand==h && DrawingPiece>=0 && DrawingPiece<Run.Pieces.Length && Run.Pieces[DrawingPiece].Line.Count>0)return true;
             return InPumpStrike(hand);
         }
         // A fist over the pump cap hammers; it never takes a tray piece on the way. Fight only (the pump only strikes then):
@@ -343,8 +351,10 @@ namespace FireRescue
             {
                 if(!FireRun.CanHold(a) || a.HeldBy>=0)continue;
                 var centre=Arena.TransformPoint(EmberdeepSheepInteraction.Center(a));
-                if(Vector3.Distance(hand.Palm,centre)>EmberdeepSheepInteraction.PickRadius)continue;
                 float d=Vector3.Distance(hand.Palm,centre);
+                float pinch=hand.PinchPointValid && SheepPinchPhase(Run.Phase)?Vector3.Distance(hand.PinchPoint,centre):float.PositiveInfinity;
+                if(d>EmberdeepSheepInteraction.PickRadius && pinch>radius+EmberdeepPieceGrasp.PinchReach)continue;
+                d=Mathf.Min(d,pinch);
                 for(int f=0;f<5;f++)if(hand.HasTip(f))d=Mathf.Min(d,Vector3.Distance(hand.Tip(f),centre));
                 best=Mathf.Min(best,d-radius);
             }
@@ -352,54 +362,6 @@ namespace FireRescue
         }
         // Grasp at the piece's visible middle (the mouse path picks by it).
         Vector3 GraspPoint(int i)=>pieceView.GraspBox(i).Center;
-        // The carrying hand's yaw on the board (fingers' direction), in board degrees.
-        float HandYaw(int hand)
-        {
-            var h=pieceHands[hand];if(!h.HasTip(2))return CarriedYaw;
-            var d=Arena.InverseTransformDirection(h.Middle-h.Palm);d.y=0;
-            return d.sqrMagnitude<1e-6f?CarriedYaw:Mathf.Atan2(d.x,d.z)*Mathf.Rad2Deg;
-        }
-        void TickFingerDrawing(in EmberdeepPieceGrasp.Hand left,in EmberdeepPieceGrasp.Hand right,float dt)
-        {
-            if(DrawingPiece<0)
-            {
-                for(int i=0;i<Run.Pieces.Length && DrawingPiece<0;i++)
-                {
-                    if(!CanStartLine(i))continue;
-                    var foot=Arena.TransformPoint(Run.ExcavatorPosition(i));var top=Arena.TransformPoint(Run.ExcavatorPosition(i)+Vector3.up*.9f);
-                    var box=pieceView.GraspBox(i);
-                    for(int h=0;h<2;h++)
-                    {
-                        var hand=h==0?left:right;
-                        if(!hand.Usable || !hand.HasTip(1) || PieceOwnsHand(h) || sheepInteraction.OwnsHand(h) || SpellOwnsHand(h) || palmMagic.Casting)continue;
-                        // A fingertip poke, not a grasp: the palm and the thumb stay off the excavator (those pick it up).
-                        if(box.Distance(hand.Palm)<EmberdeepPieceGrasp.GrabReach)continue;
-                        if(hand.HasTip(0) && box.Distance(hand.Thumb)<EmberdeepPieceGrasp.PinchReach)continue;
-                        if(DistanceToSegment(hand.Index,foot,top)>DrawStartRadius)continue;
-                        if(Run.StartLine(i)){DrawingPiece=i;drawHand=h;drawLost=0;break;}
-                    }
-                }
-                return;
-            }
-            if(drawHand<0 || drawHand>1)return; // the mouse and the script draw on their own paths
-            var drawing=drawHand==0?left:right;
-            if(!drawing.Usable || !drawing.HasTip(1)){drawLost+=dt;if(drawLost>.3f)EndDrawing();return;}
-            drawLost=0;var local=Arena.InverseTransformPoint(drawing.Index);
-            if(local.y>DrawCeiling){EndDrawing();return;}
-            int square=Run.NearestSquare(local,.75f);if(square>=0)Run.TraceLine(DrawingPiece,square);
-        }
-        bool CanStartLine(int i)=>i>=0 && i<Run.Pieces.Length && i!=CarriedPiece && Run.Pieces[i].Kind==FirePieceKind.Excavator && Run.Pieces[i].Placed
-            && (Run.CanDraw(i) || Run.Phase==FirePhase.Preparing && !Run.Pieces[i].Driving);
-        void EndDrawing()
-        {
-            if(DrawingPiece>=0 && DrawingPiece<Run.Pieces.Length && Run.Pieces[DrawingPiece].Line.Count>0)Run.FinishLine(DrawingPiece);
-            DrawingPiece=-1;drawHand=-1;
-        }
-        static float DistanceToSegment(Vector3 p,Vector3 a,Vector3 b)
-        {
-            var ab=b-a;float t=ab.sqrMagnitude>1e-8f?Mathf.Clamp01(Vector3.Dot(p-a,ab)/ab.sqrMagnitude):0;
-            return Vector3.Distance(p,a+ab*t);
-        }
 
         // ---- Desktop ---------------------------------------------------------------------------------------------
         void DesktopPieces()
@@ -407,78 +369,56 @@ namespace FireRescue
             var mouse=Mouse.current;if(mouse==null || !Player){desktopHover=-1;return;}
             var camera=Player.ViewCamera;var screen=mouse.position.ReadValue();var ray=camera.ScreenPointToRay(screen);
             bool onBoard=BoardPoint(ray,out var local);
-            if(CarriedPiece<0 && DrawingPiece<0)
+            if(CarriedPiece<0)
             {
-                int best=-1;float bestD=36*36;bool draw=false;
-                void Try(int id,Vector3 world,bool line)
-                {
-                    var s=camera.WorldToScreenPoint(world);if(s.z<=0)return;
-                    float d=((Vector2)s-screen).sqrMagnitude;if(d<bestD){bestD=d;best=id;draw=line;}
-                }
+                int best=-1;float bestD=36*36;
                 for(int i=0;i<Run.Pieces.Length;i++)
                 {
-                    var p=Run.Pieces[i];
-                    // A placed excavator: drag from it to draw its line (Shift drags it to another square in Plan).
-                    bool shift=Keyboard.current!=null && Keyboard.current.shiftKey.isPressed;
-                    if(p.Kind==FirePieceKind.Excavator && CanStartLine(i) && !shift)Try(i,GraspPoint(i),true);
-                    else if(!p.Placed || Run.CanLift(i))Try(i,GraspPoint(i),false);
+                    var p=Run.Pieces[i];if(p.Placed && !Run.CanLift(i))continue;
+                    var s=camera.WorldToScreenPoint(GraspPoint(i));if(s.z<=0)continue;
+                    float d=((Vector2)s-screen).sqrMagnitude;if(d<bestD){bestD=d;best=i;}
                 }
-                if(Run.PlaneReady && pieceView.PlaneToken)Try(EmberdeepPieceView.PlaneId,pieceView.PlaneToken.TransformPoint(Vector3.up*.3f),false);
                 desktopHover=best;
-                if(best>=0 && mouse.leftButton.wasPressedThisFrame)
-                {
-                    if(draw){if(Run.StartLine(best)){DrawingPiece=best;drawHand=DesktopHand;}}
-                    else BeginCarry(best,DesktopHand);
-                }
+                if(best>=0 && mouse.leftButton.wasPressedThisFrame)BeginCarry(best,DesktopHand);
             }
             else desktopHover=-1;
             if(carryHand==DesktopHand)
             {
-                var keys=Keyboard.current;
-                if(keys!=null){if(keys.qKey.isPressed)CarriedYaw-=120*Time.unscaledDeltaTime;if(keys.eKey.isPressed)CarriedYaw+=120*Time.unscaledDeltaTime;}
                 if(onBoard)carriedWorld=Arena.TransformPoint(local+Vector3.up*CarryHeight);
                 UpdateGhost();
                 if(!mouse.leftButton.isPressed)EndCarry();
             }
-            if(drawHand==DesktopHand)
-            {
-                if(onBoard){int square=Run.NearestSquare(local,.75f);if(square>=0)Run.TraceLine(DrawingPiece,square);}
-                if(!mouse.leftButton.isPressed)EndDrawing();
-            }
         }
-        // The mouse ray on the board top (arena y 0), arena units.
+        // The mouse ray on the board's ground (the tile tops, heights 2026-12-05; arena y 0 off a level), arena units.
         bool BoardPoint(Ray ray,out Vector3 local)
         {
             local=default;var o=Arena.InverseTransformPoint(ray.origin);var d=Arena.InverseTransformDirection(ray.direction);
-            if(Mathf.Abs(d.y)<1e-5f)return false;float t=-o.y/d.y;if(t<=0)return false;
+            if(!Run.Board.Raycast(o,d,float.PositiveInfinity,out float t))return false;
             local=o+d*t;return true;
         }
 
         // ---- Test / dev API (the desktop path) ---------------------------------------------------------------------
-        // Carry a tray piece (or PlaneId) to a world point, as a hand or the mouse would.
+        // Carry a tray tower to a world point, as a hand or the mouse would.
         public bool CarryPiece(int id,Vector3 world)
         {
             if(!BeginCarry(id,ScriptHand))return false;
             MoveCarried(world);return true;
         }
-        public void MoveCarried(Vector3 world,float yaw=float.NaN)
+        public void MoveCarried(Vector3 world)
         {
             if(CarriedPiece<0)return;
-            carriedWorld=world;if(!float.IsNaN(yaw))CarriedYaw=yaw;UpdateGhost();
+            carriedWorld=world;UpdateGhost();
         }
-        // World point just above a square's centre.
-        public Vector3 SquareWorld(int square)=>Arena.TransformPoint(Run.Squares[square]+Vector3.up*CarryHeight);
-        public bool DropCarried()=>EndCarry();
-        // Draws an excavator's line through these squares (the finger path) and lifts the finger.
-        public bool DrawLine(int piece,params int[] squares)
+        // World point just above a spot's tile middle.
+        public Vector3 SpotWorld(int spot)=>Arena.TransformPoint(Run.Spots[spot]+Vector3.up*CarryHeight);
+        // World point just above any board tile's middle (a tile that is no spot: the red ghost).
+        public Vector3 TileWorld(int tile)
         {
-            if(!Run.StartLine(piece))return false;
-            DrawingPiece=piece;drawHand=ScriptHand;
-            foreach(var s in squares)Run.TraceLine(piece,s);
-            EndDrawing();return Run.Pieces[piece].LineDone;
+            var t=Run.Board.Tiles[tile];return Arena.TransformPoint(new Vector3(t.Position.x,t.Lift+CarryHeight,t.Position.z));
         }
-        // Synthetic tracked hands (tests, simulator scripts): the hand path (grasp, hover, carry, drawing) runs on these
-        // instead of tracking or the mouse until cleared.
+        public bool DropCarried()=>EndCarry();
+        // Synthetic tracked hands (tests, simulator scripts): the hand path (grasp, hover, carry) runs on these instead of
+        // tracking or the mouse until cleared.
         public void SetScriptPieceHands(EmberdeepPieceGrasp.Hand left,EmberdeepPieceGrasp.Hand right){scriptLeft=left;scriptRight=right;scriptHandsSet=true;}
         public void ClearScriptPieceHands(){scriptHandsSet=false;pieceGrasp.Reset();if(carryHand==0 || carryHand==1)CancelCarry();}
         public EmberdeepPieceGrasp.Candidate PieceBox(int id)=>pieceView.GraspBox(id);

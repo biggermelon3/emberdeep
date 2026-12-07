@@ -8,13 +8,16 @@ namespace FireRescue
     // LoopSpec §11b between-level screens. Each panel is a child of the arena (so placement options carry it) and
     // faces the eye from where the arena was placed. Panel units are the HUD's (.25 m), so a small button is
     // 7.5 x 5 cm and a big one 17.5 x 5.5 cm: every target is well over 3 cm. Buttons are icons with one word.
-    // - Pause: behind the board, opened by poking the rim token. Resume / retry / camp / recenter.
+    // - Pause: behind the board, opened by poking the rim token in the fight (from the bell's countdown on). Resume / retry /
+    //   camp / recenter. In Plan the token is a back arrow to the level select instead (TokenGoesBack, 2026-12-05).
     // - Results: rise behind the board after the one-word banner. Cleared: NEXT big, retry + upgrades small.
     //   Lost: RETRY big, camp small (the rim's burn meter glows full).
     // - Level select: a card carousel above the next level's dimmed board. Open-hand slap browses; ray-pinch PLAY.
     // - Upgrades: 4 tiles (gem, pump, slot, tower), a rendered picture of the model, one word, the value with its unit, a
     //   price; pointing at one shows the value after buying and what it does (FireRescueGame.Upgrades.cs). While one is
     //   affordable, the UPGRADES buttons (results, level select) carry a pulsing yellow star.
+    // - Settings: the camp's settings in a level, from a small SETTINGS button on the results and the level select; BACK
+    //   returns there (FireRescueGame.Settings.cs, owner's playtest round 2, 2026-12-05).
     public sealed partial class FireRescueGame
     {
         // Placement follows the measured plinth (EmberdeepRimHud.Board) and the eye at placement, so a shrunk, raised or
@@ -77,7 +80,7 @@ namespace FireRescue
         readonly List<Material> materialScratch=new();
         EmberdeepLocalizedText screenLocalizer;
         static readonly Color UiCream=new(.96f,.92f,.8f),UiGold=new(1,.8f,.3f),UiDim=new(.3f,.34f,.32f),UiStarOff=new(.22f,.27f,.25f);
-        Transform pauseRoot,resultsRoot,selectRoot,upgradesRoot;
+        Transform pauseRoot,resultsRoot,selectRoot,upgradesRoot; // settingsRoot: FireRescueGame.Settings.cs
         bool screensBuilt;Matrix4x4 screensPlaced;
         Material uiIcon;MaterialPropertyBlock uiTint;
         readonly EmberdeepFingerPoke tokenPoke=new();
@@ -99,7 +102,7 @@ namespace FireRescue
 
         // ---- Results widgets
         readonly Renderer[] resultStars=new Renderer[3];Transform resultStarRow,resultCharredRow;TextMesh resultSheep,resultCoins,resultEarned,resultCharred;
-        WorkshopButton resultNext,resultRetry,resultUpgrades,resultRetryBig,resultCamp,selectUpgrades;
+        WorkshopButton resultNext,resultCredits,resultRetry,resultUpgrades,resultRetryBig,resultCamp,selectUpgrades;
         // ---- Upgrade star (headset test 3, 2026-11-22)
         // A yellow star on the UPGRADES buttons (results and level select) while at least one upgrade is affordable, gently
         // pulsing, so the player is prompted to spend; none when nothing is affordable or everything is maxed (AnyUpgradeBuyable,
@@ -144,23 +147,29 @@ namespace FireRescue
         public bool BrowseArrowsVisible=>selectPreviousArrow && selectNextArrow && (selectPreviousArrow.gameObject.activeInHierarchy || selectNextArrow.gameObject.activeInHierarchy);
 
         // ---- Level cards: what each stage introduces ----------------------------------------------------------
-        // LoopSpec §8 after the stage cut (T): what each of the 6 stages introduces. Names follow FireRun.StageNameFor.
-        // Text pass (§13): the grass level's chip names its new piece; the level name (HAYFIELD) carries the grass.
+        // LoopSpec §8: what each level introduces, on its card: name, chip word and chip icon. Since LEVELDATA (2026-12-05)
+        // they are the level's own (EmberdeepLevelAsset NameEn / ChipEn / ChipIcon; zh from NameZh / ChipZh through
+        // EmberdeepLocalizedText), shown on the card of whatever slot the order gives it. Text pass (§13): the grass
+        // level's chip names its new thing; the level name (HAYFIELD) carries the grass. The carousel and the results' NEXT
+        // walk FireRun.StageCount, so they need nothing per level.
         public static string LevelName(FireRun run,int stage)=>FireRun.StageNameFor(run.GoddessTutorial,Mathf.Max(0,stage));
-        static readonly string[] Chips={"PALM","PUMP","TOWER","WIND","GRASS","FINALE"}; // excavator + plane cut 2026-11-22
-        public static string LevelChip(int stage)=>Chips[Mathf.Clamp(stage,0,Chips.Length-1)];
-        static Mesh ChipIcon(int stage)=>stage==0?EmberdeepUiIcons.Drop:stage==1?EmberdeepUiIcons.Fist:stage==2?EmberdeepUiIcons.Up:
-            stage==5?EmberdeepUiIcons.Star:EmberdeepUiIcons.Tree;
+        public static string LevelChip(int stage){var level=EmberdeepLevels.For(stage);return level!=null?level.Chip:"";}
+        static Mesh ChipIcon(int stage)=>IconMesh(EmberdeepLevels.For(stage)?.ChipIcon??EmberdeepChipIcon.Tree);
+        public static Mesh IconMesh(EmberdeepChipIcon icon)=>icon switch
+        {
+            EmberdeepChipIcon.Drop=>EmberdeepUiIcons.Drop,EmberdeepChipIcon.Fist=>EmberdeepUiIcons.Fist,EmberdeepChipIcon.Up=>EmberdeepUiIcons.Up,
+            EmberdeepChipIcon.Sheep=>EmberdeepUiIcons.Sheep,EmberdeepChipIcon.Star=>EmberdeepUiIcons.Star,_=>EmberdeepUiIcons.Tree,
+        };
 
         // ---- Open / close ------------------------------------------------------------------------------
         public bool OpenPause()
         {
-            if(!RimUi || PauseOpen || ShopOpen || LevelSelectOpen || QuitConfirmationOpen || (Run.Phase!=FirePhase.Preparing && Run.Phase!=FirePhase.Fighting))return false;
-            PauseOpen=true;pauseLocked=false;screensPlaced=default;heldStepper=null;ResetInput(false,true);handMenu?.ResetInput();Refresh();return true;
+            if(!RimUi || PauseOpen || ShopOpen || LevelSelectOpen || SettingsOpen || QuitConfirmationOpen || (Run.Phase!=FirePhase.Preparing && Run.Phase!=FirePhase.Fighting))return false;
+            PauseOpen=true;pauseHold.Locked=false;screensPlaced=default;heldStepper=null;ResetInput(false,true);handMenu?.ResetInput();Refresh();return true;
         }
         public void ClosePause()
         {
-            if(!PauseOpen)return;PauseOpen=false;pauseLocked=false;heldStepper=null;screensPlaced=default;
+            if(!PauseOpen)return;PauseOpen=false;pauseHold.Locked=false;heldStepper=null;screensPlaced=default;
             tokenPoke.Reset();bellHammer.Reset();handMenu?.ResetInput();Refresh();
         }
         public void OpenLevelSelect(int focus)
@@ -169,10 +178,15 @@ namespace FireRescue
             LevelSelectOpen=true;PauseOpen=false;SelectedLevel=Mathf.Clamp(focus,0,Run.StageCount-1);selectView=SelectedLevel;selectChangedAt=Time.unscaledTime;
             slap.Reset();handMenu?.ResetInput();Refresh();
         }
-        public void CloseLevelSelect(){if(!LevelSelectOpen)return;LevelSelectOpen=false;slap.Reset();handMenu?.ResetInput();Refresh();}
+        public void CloseLevelSelect()
+        {
+            if(!LevelSelectOpen)return;
+            if(SettingsFrom==SettingsOrigin.LevelSelect)CloseSettings();
+            LevelSelectOpen=false;slap.Reset();handMenu?.ResetInput();Refresh();
+        }
         public void BrowseLevel(int step)
         {
-            if(!LevelSelectOpen || ShopOpen)return;
+            if(!LevelSelectOpen || ShopOpen || SettingsOpen)return;
             int next=Mathf.Clamp(SelectedLevel+step,0,Run.StageCount-1);if(next==SelectedLevel)return;
             SelectedLevel=next;selectChangedAt=Time.unscaledTime;Feedback.Impact(false);
         }
@@ -183,18 +197,70 @@ namespace FireRescue
             {if(!Run.SelectStage(SelectedLevel))return false;BuildIncident();}
             CloseLevelSelect();return true;
         }
+        bool curtainCallDue;
+        void VictoryCredits()
+        {
+            if(returningToCamp)return;
+            curtainCallDue=false;
+            EmberdeepSession.RequestVictoryCredits();
+            ReturnToMenu();
+        }
         void ResultsNext()
         {
+            if(StandaloneShowcase && Run.Phase==FirePhase.Won){VictoryCredits();return;}
             if(Run.NeedsMagicUpgrade){OpenShop();return;}
             if(Run.Phase==FirePhase.Cleared){StartNext();if(Run.Phase!=FirePhase.Preparing)return;}
             OpenLevelSelect(Run.Stage);
         }
+        // ---- The rim token: back in Plan, pause in the fight (owner's playtest 2026-12-05, F1) --------------------------
+        // Plan's clock is frozen, so a pause there paused nothing, and the player had no way back to the level select. While
+        // the board waits in Plan (before the bell; the countdown already runs) the token shows a back arrow and opens the
+        // level select on this level with the board left in Plan behind the carousel, as after the results' NEXT: PLAY on the
+        // same card returns to it as it was (pieces set stay set), another card lays that level out, CAMP leaves for the camp.
+        // From the bell's countdown on the token pauses as before. A piece in hand goes back to the tray and a line being
+        // drawn ends where the finger was (as if the hand had lifted); a Plan line cut mid-speech is not counted heard and
+        // plays again with the next Plan (EmberdeepPlanSpirit.CutByScreen). OpenPause itself still accepts Plan (tests and
+        // captures open it there); only the token's action changed.
+        public bool TokenGoesBack=>RimUi && Run.Phase==FirePhase.Preparing && Run.CountdownRemaining<0;
+        public bool PressRimToken()=>TokenGoesBack?BackToLevelSelect():OpenPause();
+        public bool BackToLevelSelect()
+        {
+            if(!TokenGoesBack || PauseOpen || ShopOpen || LevelSelectOpen || QuitConfirmationOpen)return false;
+            CancelCarry();pieceGrasp.Reset();desktopHover=-1;
+            ResetInput(false,true);OpenLevelSelect(Run.Stage);return LevelSelectOpen;
+        }
+        // Desktop Esc / P on a level select standing over a Plan board: back to that board, as PLAY on its card would.
+        bool LevelSelectBack()
+        {
+            if(!LevelSelectOpen || ShopOpen || Run.Phase!=FirePhase.Preparing || Run.CountdownRemaining>=0)return false;
+            SelectedLevel=Run.Stage;return PlaySelectedLevel();
+        }
+        // ---- The camp's CONTINUE (owner's playtest 2026-12-05, C1) ------------------------------------------------------
+        // A run left between levels never comes back on its results (they replayed, and after the last level their NEXT
+        // played the victory credits again): it opens on the level select (EmberdeepSession.ContinueLevel picks the card),
+        // that level already laid out in Plan behind the carousel, the way the results' NEXT leaves it. SelectStage awards
+        // nothing: the clear paid its coins and stars, and the sheep were paid at the clear or when the player left
+        // (ReturnToMenu: EvacuateSafeAnimals, once per sheep). A run left in Plan or mid-fight resumes as it is.
+        void ResumeRun()
+        {
+            int focus=EmberdeepSession.ContinueLevel(Run);
+            if(focus>=0 && Run.CanSelectStage(focus))Run.SelectStage(focus);
+            // A campaign read from disk has no board yet (FireRun.Restored): if its level could not be laid out (a level
+            // gone from the order), the furthest unlocked one is.
+            if(Run.Restored && Run.SelectStage(Run.HighestUnlockedStage))focus=Run.Stage;
+            BuildIncident();
+            if(focus<0 || !RimUi)return;
+            OpenLevelSelect(focus);
+            if(Run.NeedsMagicUpgrade)OpenShop(); // as the results' NEXT: the gem first (FireRun.NeedsMagicUpgrade is false today)
+        }
         void RimRetry(){ClosePause();RetrySector();}
-        void RimCamp(){PauseOpen=false;pauseLocked=false;LevelSelectOpen=false;ReturnToMenu();}
+        void RimCamp(){PauseOpen=false;pauseHold.Locked=false;LevelSelectOpen=false;SettingsOpen=false;SettingsFrom=SettingsOrigin.None;ReturnToMenu();}
+        // A held panel (pause, settings) re-anchors to the new seat once the board is placed again (PlaceHeld).
         void RimRecenter(){Recenter();}
         public bool StrikeBell()
         {
             if(!RimUi || Run.Phase!=FirePhase.Preparing || Run.CountdownRemaining>=0 || RimBlocksPlay)return false;
+            if(IntroPlaying)return false; // the Plan intro line plays to its end (owner 2026-11-28)
             if(!BeginIncident())return false;
             if(Feedback)Feedback.Alarm(); // placeholder alarm ring (FireFeedback), headset test 2026-11-22
             BellStrikes++;if(RimHud)RimHud.RingBell();Hints?.Performed(EmberdeepFirstHints.Move.Bell);return true;
@@ -211,10 +277,11 @@ namespace FireRescue
             if(PauseOpen && Run.Phase!=FirePhase.Preparing && Run.Phase!=FirePhase.Fighting)ClosePause();
             if(LevelSelectOpen && !(Run.Phase==FirePhase.Cleared || Run.Phase==FirePhase.Won || Run.Phase==FirePhase.Ready
                 || Run.Phase==FirePhase.Preparing && Run.CountdownRemaining<0))CloseLevelSelect();
+            KeepSettingsOrigin();
             // Browsing settles, then the board behind the carousel becomes that level (dimmed).
-            if(LevelSelectOpen && !ShopOpen && SelectedLevel!=Run.Stage && Time.unscaledTime-selectChangedAt>BrowseSettle
+            if(LevelSelectOpen && !ShopOpen && !SettingsOpen && SelectedLevel!=Run.Stage && Time.unscaledTime-selectChangedAt>BrowseSettle
                 && Run.CanSelectStage(SelectedLevel) && Run.SelectStage(SelectedLevel)){BuildIncident();return true;}
-            bool panelUp=PauseOpen || LevelSelectOpen || ShopOpen || QuitConfirmationOpen;
+            bool panelUp=PauseOpen || LevelSelectOpen || ShopOpen || SettingsOpen || QuitConfirmationOpen;
             bool tokenLive=!panelUp && RimHud.TokenVisible;
             bool bellLive=!panelUp && RimHud.BellVisible && Run.Phase==FirePhase.Preparing && Run.CountdownRemaining<0;
             if(!Player.IsXR)return DesktopRimInput(tokenLive,bellLive);
@@ -226,7 +293,9 @@ namespace FireRescue
             {
                 EmberdeepFingerPoke.Tip Tip(int i)
                 {
-                    bool ok=hands.TryReadFingertip(i==0,1,out var p) && !sheepInteraction.OwnsHand(i) && !SpellOwnsHand(i);
+                    // A hand carrying a piece or drawing a line (index out) is busy: it never pokes (2026-12-05, the back token
+                    // would drop the piece).
+                    bool ok=hands.TryReadFingertip(i==0,1,out var p) && !sheepInteraction.OwnsHand(i) && !SpellOwnsHand(i) && !PieceOwnsHand(i);
                     var spell=spellHands[i];
                     return new EmberdeepFingerPoke.Tip(ok,p,toolHands[i].Usable?toolHands[i].Closure:0,spell.CurlsValid?spell.Index:float.NaN);
                 }
@@ -236,19 +305,18 @@ namespace FireRescue
             bool struck=false;
             if(bellLive)struck=bellHammer.Sample(BellHand(0),BellHand(1),RimHud.BellTop,RimHud.BellUp,dt);else bellHammer.Reset();
             RimHud.SetHover(bellLive && bellHammer.Hovering,tokenLive && tokenPoke.Hovering);
-            if(LevelSelectOpen && !ShopOpen && selectRoot)
+            if(LevelSelectOpen && !ShopOpen && !SettingsOpen && selectRoot)
             {
                 EmberdeepSlapGesture.Hand H(int i)
                 {
-                    bool left=i==0;var hand=hands.TrackedHand(left);
-                    bool open=hands.UsesPortableGrip?hands.IsPortablePalmOpen(left):EmberdeepHandGrasp.IsOpenPalm(hand);
+                    bool open=EmberdeepHandGrasp.Open(hands,i==0);
                     return new EmberdeepSlapGesture.Hand(toolHands[i].Usable,toolHands[i].Palm.position,open,objectHands[i].Pinch<.035f);
                 }
                 int dir=slap.Sample(H(0),H(1),SlapZone(),dt);
                 if(dir!=0){Slaps++;BrowseLevel(-dir);Hints?.Performed(EmberdeepFirstHints.Move.Slap);}
             }
             else slap.Reset();
-            if(poked){RimHud.PressToken();OpenPause();return true;}
+            if(poked){RimHud.PressToken();PressRimToken();return true;}
             if(struck)return StrikeBell();
             return false;
         }
@@ -257,7 +325,9 @@ namespace FireRescue
         // down. Only a free fist strikes; the pump's rules otherwise (fist closure, speed, rearm height).
         EmberdeepFistHammer.Hand BellHand(int index)
         {
-            var hand=PumpHand(index);if(PieceOwnsHand(index))hand.Valid=false;return hand;
+            var hand=PumpHand(index);if(PieceOwnsHand(index))hand.Valid=false;
+            hand.HasPalm=false; // fist only: the pump's slap (2026-11-28) would ring it with an open hand setting a piece down
+            return hand;
         }
         // Synthetic bell strikes (tests) through the same rules as tracking, including the carried-piece guard.
         public bool SampleBellHands(EmberdeepFistHammer.Hand left,EmberdeepFistHammer.Hand right,float dt)
@@ -282,10 +352,12 @@ namespace FireRescue
                 if((keys.escapeKey.wasPressedThisFrame || keys.pKey.wasPressedThisFrame))
                 {
                     if(PauseOpen){ClosePause();return true;}
-                    if(tokenLive){RimHud.PressToken();return OpenPause();}
+                    if(SettingsOpen){CloseSettings();return true;} // as its BACK
+                    if(tokenLive){RimHud.PressToken();return PressRimToken();} // back in Plan, pause in the fight
+                    if(LevelSelectBack())return true;
                 }
                 if(bellLive && (keys.nKey.wasPressedThisFrame || keys.enterKey.wasPressedThisFrame))return StrikeBell();
-                if(LevelSelectOpen && !ShopOpen)
+                if(LevelSelectOpen && !ShopOpen && !SettingsOpen)
                 {
                     if(keys.rightArrowKey.wasPressedThisFrame || keys.dKey.wasPressedThisFrame){BrowseLevel(1);return true;}
                     if(keys.leftArrowKey.wasPressedThisFrame || keys.aKey.wasPressedThisFrame){BrowseLevel(-1);return true;}
@@ -299,7 +371,7 @@ namespace FireRescue
                 System.Array.Sort(hits,(a,b)=>a.distance.CompareTo(b.distance)); // the nearest rim object wins
                 foreach(var hit in hits)
                 {
-                    if(tokenLive && hit.collider.transform.IsChildOf(RimHud.Token)){RimHud.PressToken();return OpenPause();}
+                    if(tokenLive && hit.collider.transform.IsChildOf(RimHud.Token)){RimHud.PressToken();return PressRimToken();}
                     if(bellLive && CarriedPiece<0 && hit.collider.transform.IsChildOf(RimHud.Bell))return StrikeBell();
                 }
             }
@@ -318,39 +390,50 @@ namespace FireRescue
             float now=Time.unscaledTime;
             if(Run.Phase!=rimPhase)
             {
+                curtainCallDue=StandaloneShowcase && rimPhase==FirePhase.Fighting && Run.Phase==FirePhase.Won;
                 if(Run.Phase==FirePhase.Preparing || Run.Phase==FirePhase.Fighting && rimPhase!=FirePhase.Preparing)stageCoinsAtStart=Run.Coins;
                 rimPhase=Run.Phase;rimPhaseAt=now;
             }
             if(screensPlaced!=Arena.localToWorldMatrix || RimHud && RimHud.BoardVersion!=screensBoard)PlaceScreens();
             bool world=Arena.gameObject.activeInHierarchy;
             bool outcome=Run.Phase==FirePhase.Cleared || Run.Phase==FirePhase.Won || Run.Phase==FirePhase.Lost;
-            bool results=world && outcome && !ShopOpen && !LevelSelectOpen && !QuitConfirmationOpen && now-rimPhaseAt>=ResultsDelay;
+            bool results=world && outcome && !ShopOpen && !LevelSelectOpen && !SettingsOpen && !QuitConfirmationOpen && now-rimPhaseAt>=ResultsDelay;
             SetActive(pauseRoot,world && PauseOpen);
             SetActive(resultsRoot,results);
-            SetActive(selectRoot,world && LevelSelectOpen && !ShopOpen);
+            SetActive(selectRoot,world && LevelSelectOpen && !ShopOpen && !SettingsOpen);
             SetActive(upgradesRoot,world && ShopOpen);
+            SetActive(settingsRoot,world && SettingsOpen);
             if(results)RefreshResults(now);else ResultsShownAt=-1;
+            if(SheepView && (Run.Phase==FirePhase.Cleared || Run.Phase==FirePhase.Won))
+            {
+                bool boardVisible=world && !ShopOpen && !LevelSelectOpen && !SettingsOpen && !QuitConfirmationOpen;
+                Transform rewardTarget=results?(ResultsUpgradeStarShown?ResultsUpgradeStar:resultCoins.transform):null;
+                SheepView.RiverRewards(boardVisible?Effects:null,rewardTarget,now);
+            }
             if(PauseOpen){RefreshBoardControls();TickBoardStepper();}
-            if(LevelSelectOpen && !ShopOpen)RefreshLevelSelect();
+            else if(SettingsOpen){RefreshSettingsPanel();TickBoardStepper();}
+            if(LevelSelectOpen && !ShopOpen && !SettingsOpen)RefreshLevelSelect();
             if(ShopOpen)RefreshUpgrades();
-            if(Feedback && Feedback.Outcome)Feedback.Outcome.Dim=PauseOpen?PauseDim:LevelSelectOpen && !ShopOpen?SelectDim:0;
+            // Settings dims like the pause (its rows move the board, which must read under it), also over a level select.
+            float dim=PauseOpen || SettingsOpen?PauseDim:LevelSelectOpen && !ShopOpen?SelectDim:0;
+            if(Feedback && Feedback.Outcome)Feedback.Outcome.Dim=Mathf.Max(dim,Spotlight*SpotlightDim); // + the Plan intro's grey-out
             // The carousel stands over the board's back half, where the rooster weathervane (L2) stands: it poked up
             // through the middle card and PLAY. The next level's wind shows again when its Plan phase opens.
             if(Weathervane)
             {
-                bool vane=Run.BoardRules && !(world && (LevelSelectOpen || ShopOpen)); // the upgrades stand there too (2026-11-22)
+                bool vane=Run.WindyLevel && !(world && (LevelSelectOpen || ShopOpen || SettingsOpen)); // the upgrades and settings stand there too (2026-11-22); calm levels have none
                 if(Weathervane.gameObject.activeSelf!=vane)Weathervane.gameObject.SetActive(vane);
             }
             // The localizer re-assigns a label's font material whenever its text changes (in its LateUpdate). Let it
             // catch up now, then put the late copies back, so no frame draws a label under the veil.
-            if(PausePanelVisible || ResultsVisible || LevelSelectVisible || UpgradesVisible)
+            if(PausePanelVisible || ResultsVisible || LevelSelectVisible || UpgradesVisible || SettingsVisible)
             {if(screenLocalizer)screenLocalizer.RefreshLabels(false);KeepScreensAfterVeil();}
         }
         static void SetActive(Transform t,bool on){if(t && t.gameObject.activeSelf!=on)t.gameObject.SetActive(on);}
         void CollectScreenRenderers()
         {
             screenRenderers.Clear();screenOwned.Clear();
-            foreach(var root in new[]{pauseRoot,resultsRoot,selectRoot,upgradesRoot})
+            foreach(var root in new[]{pauseRoot,resultsRoot,selectRoot,upgradesRoot,settingsRoot})
                 if(root)foreach(var r in root.GetComponentsInChildren<Renderer>(true)){screenRenderers.Add(r);screenOwned.Add(r.GetComponent<EmberdeepForestUi>());}
         }
         // Boards and pills (EmberdeepForestUi) and the screen icons own their materials, so their queue is set in place.
@@ -392,7 +475,7 @@ namespace FireRescue
             var boardArena=RimHud?RimHud.Board:EmberdeepRimHud.DefaultBoard;screensBoard=RimHud?RimHud.BoardVersion:-1;
             var board=TransformBounds(boardArena,arenaToLevel);
             // Pause and results stay over the readout strip; upgrades and level select (the rim stands down) over the forest.
-            var rim=EmberdeepRimHud.LayoutFor(boardArena,1,eyeArena);
+            var rim=EmberdeepRimHud.LayoutFor(boardArena,1,eyeArena);EmberdeepRimHud.ClearBack(ref rim,eyeArena,EmberdeepRimHud.BackTops(Run)); // the strip as it stands (2026-12-06)
             var stripTop=rim.Strip+Vector3.up*EmberdeepRimHud.StripHeight*.5f*rim.StripUnitsPerMetre;
             var crowns=new Vector3(eyeArena.x,boardArena.max.y+EmberdeepRimHud.CanopyTop,EmberdeepRimHud.SightRowZ);
             float strip=EmberdeepRimHud.Down(arenaToLevel.MultiplyPoint3x4(stripTop),eye),sky=EmberdeepRimHud.Down(arenaToLevel.MultiplyPoint3x4(crowns),eye);
@@ -405,30 +488,21 @@ namespace FireRescue
             var results=ResultsAnchorFor(board,eye,PanelCentreDown(stripFloor,ResultsBelow));
             var pause=ResultsAnchorFor(board,eye,PanelCentreDown(stripFloor,PauseBelow));
             var upgrades=ResultsAnchorFor(board,eye,PanelCentreDown(skyFloor,UpgradesBelow));
+            var settings=ResultsAnchorFor(board,eye,PanelCentreDown(skyFloor,SettingsBelow)); // where the upgrades stand
             var carousel=CarouselAnchorFor(board,eye,PanelCentreDown(carouselFloor,CarouselBelow));
             ResultsAnchor=levelToArena.MultiplyPoint3x4(results);CarouselAnchor=levelToArena.MultiplyPoint3x4(carousel);
             resultsRiseFrom=levelToArena.MultiplyPoint3x4(new Vector3(results.x,board.max.y+RiseAbove/FireMiniature.Scale,results.z));
-            // The pause panel holds still while it is open: its board steppers move the board under it, and a button that
-            // slid away mid-press would lose the ray. It only moves when the board came up into it (a higher board or the
-            // tilt raise the strip over its lower edge): then it lifts to clear the strip again.
-            bool lift=false;
-            if(PauseOpen && pauseLocked)
-            {
-                float want=PanelCentreDown(stripFloor,PauseBelow),have=EmberdeepRimHud.Down(level.inverse.MultiplyPoint3x4(pauseLockPosition),eye);
-                lift=want<have-PauseLiftSlack;
-            }
-            if(PauseOpen && pauseLocked && !lift)pauseRoot.SetPositionAndRotation(pauseLockPosition,pauseLockRotation);
-            else
-            {
-                Place(pauseRoot,pause,eye,PanelUnitFor(pause,eye,ResultsReference));
-                if(PauseOpen){pauseLocked=true;pauseLockPosition=pauseRoot.position;pauseLockRotation=pauseRoot.rotation;}
-            }
+            // The pause and settings panels hold still while open: their rows move the board under them (PlaceHeld). They
+            // only move when the board came up into them (a higher board or the tilt raise the strip over the pause panel's
+            // lower edge, or the skyline over the settings panel's), then lift to clear it again, or when a recenter moved
+            // the seat.
+            PlaceHeld(pauseRoot,pauseHold,PauseOpen,pause,stripFloor,PauseBelow,eye,level);
+            PlaceHeld(settingsRoot,settingsHold,SettingsOpen,settings,skyFloor,SettingsBelow,eye,level);
             Place(resultsRoot,results,eye,PanelUnitFor(results,eye,ResultsReference));
             Place(upgradesRoot,upgrades,eye,PanelUnitFor(upgrades,eye,ResultsReference));
             Place(selectRoot,carousel,eye,PanelUnitFor(carousel,eye,CarouselReference));
             screensPlaced=Arena.localToWorldMatrix;
         }
-        bool pauseLocked;Vector3 pauseLockPosition;Quaternion pauseLockRotation;
         public const float PauseLiftSlack=.3f; // deg
         // The last placement's tilt and board outlines (deg under eye level; +inf when flat), for tests and captures.
         public bool ScreensTilted {get;private set;}
@@ -439,9 +513,13 @@ namespace FireRescue
         // back edge and the canopy line over the field rows (CanopyTop over the top, front row to the deepest back row), at the
         // eye's x. Each is a straight line, so its highest point in view is an end of the part nearer than depth. Comparing
         // straight ahead is exact across the panel's width: the outline and a panel's lower edge are both lines across the view.
+        // The plinth line stands at the highest tile top (hex tiles stand on lifts up to the back border's bowl, plus a rock's
+        // rise; the measured plinth is the slab under them): at the +22 cm default (2026-12-05) the raised back border tiles
+        // grazed the upgrades page's lower edge by .3 deg.
         float BoardOutlineDown(Bounds boardArena,Vector3 eye,float depth)
         {
-            float top=boardArena.max.y,canopy=top+EmberdeepRimHud.CanopyTop,best=float.PositiveInfinity;
+            float tiles=Run.Board!=null && Run.Board.Tiles!=null && Run.Board.Tiles.Length>0?Mathf.Max(0,Run.Board.MaxLift)+EmberdeepHexTileView.Top+EmberdeepHexTileView.RockRise:0;
+            float top=boardArena.max.y+tiles,canopy=boardArena.max.y+EmberdeepRimHud.CanopyTop,best=float.PositiveInfinity;
             void Line(Vector3 a,Vector3 b)
             {
                 a=arenaToLevel.MultiplyPoint3x4(a);b=arenaToLevel.MultiplyPoint3x4(b);
@@ -474,6 +552,7 @@ namespace FireRescue
             if(ResultsShownAt<0)ResultsShownAt=now;
             float u=Mathf.Clamp01((now-ResultsShownAt)/ResultsRise);u=1-(1-u)*(1-u)*(1-u);
             resultsRoot.localPosition=Vector3.LerpUnclamped(resultsRiseFrom,ResultsAnchor,u);
+            if(curtainCallDue && Run.Phase==FirePhase.Won && now-ResultsShownAt>=6f){VictoryCredits();return;}
             bool lost=Run.Phase==FirePhase.Lost;
             resultStarRow.gameObject.SetActive(!lost);resultCharredRow.gameObject.SetActive(lost);
             if(lost)Say(resultCharred,$"{Mathf.Min(Run.Burnt,Run.BurnLimit)}/{Run.BurnLimit}"); // same clamp as the rim meter
@@ -482,11 +561,12 @@ namespace FireRescue
                 bool lit=i<Run.Stars;float pop=lit?Mathf.Clamp01((now-ResultsShownAt-.35f-i*.18f)/.25f):1;
                 UiTint(resultStars[i],lit && pop>0?UiGold:UiStarOff);resultStars[i].transform.localScale=Vector3.one*.16f*(lit?Mathf.Lerp(.4f,1,pop)+.25f*Mathf.Sin(pop*Mathf.PI):1);
             }
-            int saved=0;foreach(var a in Run.Animals)if(a.State==AnimalState.Rescued || a.State==AnimalState.Celebrating)saved++;
-            Say(resultSheep,$"{saved}/{Run.Animals.Length}");
+            Say(resultSheep,$"{Run.AnimalsSafe}/{Run.Animals.Length}"); // every survivor counts once the forest is saved
             Say(resultCoins,$"{Run.Coins}");
             int earned=Mathf.Max(0,Run.Coins-stageCoinsAtStart);Say(resultEarned,earned>0?$"+{earned}":"");
-            ShowButton(resultNext,!lost);ShowButton(resultRetry,!lost);ShowButton(resultUpgrades,!lost);
+            bool showCredits=StandaloneShowcase && Run.Phase==FirePhase.Won;
+            ShowButton(resultCredits,showCredits);ShowButton(resultNext,!lost && !showCredits);
+            ShowButton(resultRetry,!lost);ShowButton(resultUpgrades,!lost);
             ShowButton(resultRetryBig,lost);ShowButton(resultCamp,lost);
             resultUpgrades.Interactable=Run.InSupply;RefreshUpgradeStar(resultsStar,resultUpgrades,now);
             var theme=resultNext.GetComponent<EmberdeepForestUi>();if(theme)theme.Guided=!lost;
@@ -540,6 +620,7 @@ namespace FireRescue
             var source=Resources.Load<Material>("EmberdeepMenuUnlit");
             uiIcon=source?new Material(source){name="Screen icons"}:new Material(Shader.Find("Universal Render Pipeline/Unlit")){name="Screen icons"};
             pauseRoot=ScreenRoot("Pause panel");resultsRoot=ScreenRoot("Results panel");selectRoot=ScreenRoot("Level select");upgradesRoot=ScreenRoot("Upgrades panel");
+            settingsRoot=ScreenRoot("Settings panel");
             PlaceScreens(); // ForestUi bakes world sizes, so the roots take their final scale before any board is built
             // Pause: title, the run's buttons, then the board's placement (headset test 2: adjust it in a level).
             Board(pauseRoot,"Pause board",new Vector2(2.0f,PauseTop-PauseBottom),(PauseTop+PauseBottom)*.5f);
@@ -564,12 +645,16 @@ namespace FireRescue
             UiIconAt(resultsRoot,EmberdeepUiIcons.Coin,new Vector3(.1f,.04f,-.04f),.1f,UiGold);
             resultCoins=Word(resultsRoot,"",new Vector3(.34f,.04f,-.04f),.065f,.36f);
             resultEarned=Word(resultsRoot,"",new Vector3(.66f,.04f,-.04f),.045f,.3f);resultEarned.color=new Color(.6f,1,.7f);
-            resultNext=UiButton("Results next",resultsRoot,new Vector3(-.32f,ResultsRowY,0),new Vector2(.8f,.24f),EmberdeepUiIcons.Triangle,"NEXT",ResultsNext);
-            resultRetry=UiButton("Results retry",resultsRoot,new Vector3(.3f,ResultsRowY,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Retry,"RETRY",RimRetry);
-            resultUpgrades=UiButton("Results upgrades",resultsRoot,new Vector3(.7f,ResultsRowY,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Up,"UPGRADES",OpenShop);
-            resultsStar=BuildUpgradeStar(resultsRoot,new Vector3(.7f,ResultsRowY,0),new Vector2(.28f,.2f));
-            resultRetryBig=UiButton("Results retry big",resultsRoot,new Vector3(-.2f,ResultsRowY,0),new Vector2(.8f,.24f),EmberdeepUiIcons.Retry,"RETRY",RimRetry);
-            resultCamp=UiButton("Results camp",resultsRoot,new Vector3(.5f,ResultsRowY,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Tent,"CAMP",RimCamp);
+            // The row makes room for SETTINGS at its right end (2026-12-05): the big pill .8 -> .64 wide and everything left of it
+            // moved left, so each small pill's caption (UPGRADES ~.35, SETTINGS ~.3 wide) clears the next one.
+            resultNext=UiButton("Results next",resultsRoot,new Vector3(-.5f,ResultsRowY,0),new Vector2(.64f,.24f),EmberdeepUiIcons.Triangle,"NEXT",ResultsNext);
+            resultCredits=UiButton("Results credits",resultsRoot,new Vector3(-.5f,ResultsRowY,0),new Vector2(.64f,.24f),EmberdeepUiIcons.Sheep,"CREDITS",VictoryCredits);
+            resultRetry=UiButton("Results retry",resultsRoot,new Vector3(0,ResultsRowY,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Retry,"RETRY",RimRetry);
+            resultUpgrades=UiButton("Results upgrades",resultsRoot,new Vector3(.36f,ResultsRowY,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Up,"UPGRADES",OpenShop);
+            resultsStar=BuildUpgradeStar(resultsRoot,new Vector3(.36f,ResultsRowY,0),new Vector2(.28f,.2f));
+            resultRetryBig=UiButton("Results retry big",resultsRoot,new Vector3(-.3f,ResultsRowY,0),new Vector2(.8f,.24f),EmberdeepUiIcons.Retry,"RETRY",RimRetry);
+            resultCamp=UiButton("Results camp",resultsRoot,new Vector3(.4f,ResultsRowY,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Tent,"CAMP",RimCamp);
+            UiButton("Results settings",resultsRoot,ResultsSettingsAt,SmallSettingsSize,SettingsGear,"SETTINGS",()=>OpenSettings());
             // Level select
             for(int k=0;k<3;k++)cards[k]=BuildCard(selectRoot,k);
             float arrowSpan=ArrowX+ArrowSize*.6f-(CardStep-.25f);
@@ -582,10 +667,13 @@ namespace FireRescue
             UiButton("Level camp",selectRoot,new Vector3(-.78f,-.62f,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Tent,"CAMP",RimCamp);
             selectUpgrades=UiButton("Level upgrades",selectRoot,new Vector3(.78f,-.62f,0),new Vector2(.28f,.2f),EmberdeepUiIcons.Up,"UPGRADES",OpenShop);
             selectStar=BuildUpgradeStar(selectRoot,new Vector3(.78f,-.62f,0),new Vector2(.28f,.2f));
+            UiButton("Level settings",selectRoot,SelectSettingsAt,SmallSettingsSize,SettingsGear,"SETTINGS",()=>OpenSettings());
+            // Settings: FireRescueGame.Settings.cs
+            BuildSettingsPanel();
             // Upgrades: FireRescueGame.Upgrades.cs
             BuildUpgrades();
             CollectScreenRenderers();KeepScreensAfterVeil();
-            foreach(var r in new[]{pauseRoot,resultsRoot,selectRoot,upgradesRoot})r.gameObject.SetActive(false);
+            foreach(var r in new[]{pauseRoot,resultsRoot,selectRoot,upgradesRoot,settingsRoot})r.gameObject.SetActive(false);
             PlaceScreens();
             screenLocalizer=GetComponent<EmberdeepLocalizedText>();
             if(screenLocalizer){screenLocalizer.RefreshLabels();KeepScreensAfterVeil();}
@@ -654,7 +742,7 @@ namespace FireRescue
         {
             var c=new LevelCard{Root=new GameObject("Level card "+index).transform};c.Root.SetParent(parent,false);
             var board=Shape("Level card board",PrimitiveType.Cube,c.Root,new Vector3(0,0,.02f),new Vector3(.62f,.8f,.04f),PanelMaterial);EmberdeepForestUi.Apply(board);
-            c.Number=Text(c.Root,"",new Vector3(0,.17f,-.03f),.17f,UiCream);
+            c.Number=EmberdeepLocalizedText.Title(Text(c.Root,"",new Vector3(0,.17f,-.03f),.17f,UiCream));
             c.Lock=UiIconAt(c.Root,EmberdeepUiIcons.Lock,new Vector3(0,.17f,-.03f),.2f,UiDim);
             c.Name=Word(c.Root,"",new Vector3(0,-.04f,-.03f),.04f,.54f);
             for(int i=0;i<3;i++)c.Stars[i]=UiIconAt(c.Root,EmberdeepUiIcons.Star,new Vector3((i-1)*.1f,-.15f,-.03f),.085f,UiStarOff);

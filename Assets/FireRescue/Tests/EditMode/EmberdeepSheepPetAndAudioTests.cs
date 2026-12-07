@@ -108,22 +108,33 @@ namespace FireRescue.Tests
             a.PetCooldown=0;a.OnFire=true;Assert.False(EmberdeepSheepInteraction.TryPet(a),"A burning sheep needs water, not a pat");
         }
 
-        [Test] public void HopCrouchesBouncesTwiceWithOvershootAndSettles()
+        [Test] public void RiverCheersWaitForArrivalAndStopAfterTwoDifferentSheep()
         {
-            Assert.False(EmberdeepSheepHop.Evaluate(-.01f,out var lift,out var stretch));Assert.Zero(lift);Assert.AreEqual(1,stretch);
-            Assert.False(EmberdeepSheepHop.Evaluate(EmberdeepSheepHop.Duration+.01f,out lift,out stretch));Assert.AreEqual(1,stretch);
-            EmberdeepSheepHop.Evaluate(EmberdeepSheepHop.Crouch*.99f,out lift,out stretch);Assert.Less(stretch,.82f,"Crouch before take-off");
-            float first=EmberdeepSheepHop.Crouch+EmberdeepSheepHop.FirstAir*.5f;
-            EmberdeepSheepHop.Evaluate(first,out lift,out _);Assert.AreEqual(EmberdeepSheepHop.FirstHeight,lift,.01f);
-            float land=EmberdeepSheepHop.Crouch+EmberdeepSheepHop.FirstAir+EmberdeepSheepHop.Land*.5f;
-            EmberdeepSheepHop.Evaluate(land,out lift,out stretch);Assert.Zero(lift);Assert.Less(stretch,.75f,"Squash on landing");
-            float second=land+EmberdeepSheepHop.Land*.5f+EmberdeepSheepHop.SecondAir*.5f;
-            EmberdeepSheepHop.Evaluate(second,out lift,out _);Assert.AreEqual(EmberdeepSheepHop.SecondHeight,lift,.01f);Assert.Less(lift,EmberdeepSheepHop.FirstHeight);
-            float settle=EmberdeepSheepHop.Duration-EmberdeepSheepHop.Settle;bool overshoot=false;
-            for(float t=settle;t<EmberdeepSheepHop.Duration;t+=.01f){EmberdeepSheepHop.Evaluate(t,out lift,out stretch);overshoot|=stretch>1.02f;Assert.Zero(lift);}
-            Assert.True(overshoot,"Wobble overshoots rest once");
-            EmberdeepSheepHop.Evaluate(EmberdeepSheepHop.Duration-.001f,out _,out stretch);Assert.AreEqual(1,stretch,.01f);
-            var scale=EmberdeepSheepHop.Scale(.72f);Assert.AreEqual(1,scale.x*scale.y*scale.z,.01f,"Squash keeps volume");
+            var go=new GameObject("River chorus");
+            try
+            {
+                var run=new FireRun();run.StartStage();
+                foreach(var tree in run.Trees)if(tree.State==TreeState.Burning)run.ApplyWater(tree.Position,1000,.01f);
+                run.Tick(.05f,false);
+                var audio=go.AddComponent<EmberdeepSheepAudio>();audio.Initialize(run);
+                run.EvacuateSafeAnimals();
+                void Advance(float seconds)
+                {
+                    for(int i=0;i<Mathf.RoundToInt(seconds/.05f);i++)
+                    {
+                        foreach(var sheep in run.Animals)sheep.AnimationTime+=.05f;
+                        audio.Tick();
+                    }
+                }
+                Advance(8);Assert.Zero(audio.CheersPlayed,"settling the accounts is silent");
+                run.Animals[0].Position=run.Animals[0].Refuge;
+                Advance(.1f);Assert.AreEqual(1,audio.CheersPlayed);Assert.AreEqual(0,audio.Speaker);
+                run.Animals[2].Position=run.Animals[2].Refuge;
+                Advance(5);Assert.AreEqual(1,audio.CheersPlayed);
+                Advance(1);Assert.AreEqual(2,audio.CheersPlayed);Assert.AreEqual(2,audio.Speaker);
+                Advance(60);Assert.AreEqual(2,audio.CheersPlayed);Assert.Zero(audio.CalmPlayed);
+            }
+            finally{Object.DestroyImmediate(go);}
         }
 
         [Test] public void BurningFlockAlarmsOnceThenRemindsThroughOneSparseVoice()

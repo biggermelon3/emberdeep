@@ -18,9 +18,10 @@ namespace PhysicalAssembly.Tests
             DesignModeSession.SetEnabled(false);
             originalGravity=Physics.gravity;
             SandboxCampaignSession.Reset();
-            yield return SceneManager.LoadSceneAsync("DownhillSandbox");
+            SceneManager.LoadScene("DownhillSandbox"); yield return null;
             yield return null;
             workshop=Object.FindFirstObjectByType<WorkshopBootstrap>();
+            SandboxCampaignSession.Complete(SandboxCourseId.BeautifulCorner); Assert.IsTrue(workshop.Downhill.TryAdvanceLevel()); yield return null;
             Level.Settings.TransitionDuration=0;
             Level.Settings.CountdownStep=.01f;
             Level.Settings.GoDuration=.01f;

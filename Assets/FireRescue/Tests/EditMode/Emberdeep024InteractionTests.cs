@@ -62,7 +62,7 @@ namespace FireRescue.Tests
                 for(int i=0;i<10;i++)interaction.Step(run,arena.transform,h,default,.05f);Assert.Greater(a.Position.y,start.y+1.5f);Assert.Zero(run.Coins);
                 run.Tick(.1f,false);Assert.AreEqual(0,a.HeldBy);Assert.AreEqual(AnimalState.Waiting,a.State);
                 h.Closure=0;interaction.Step(run,arena.transform,h,default,.05f);Assert.False(interaction.OwnsHand(0));Assert.AreEqual(-1,a.HeldBy);
-                for(int i=0;i<5;i++)run.Tick(.1f,false);Assert.AreEqual(0,a.Position.y,.001f);
+                for(int i=0;i<5;i++)run.Tick(.1f,false);Assert.AreEqual(run.SheepGround(a.Position.x,a.Position.z),a.Position.y,.001f,"back on its tile's ground (heights, 2026-12-05)");
                 interaction.Reset();Assert.Zero(run.Coins);
             }
             finally{Object.DestroyImmediate(arena);}

@@ -193,12 +193,15 @@ namespace FireRescue.Tests
             Edges(board,faces,eye,forward,out float bottom,out float top,out string topName);
             Note(string.Format(C,"{0} {1}: centre {2:F1} deg down, {3:F3} m away; tightest lower edge {4:F1} deg, board top under it {5:F1} deg ({6}); {7} board points hide it (worst {8:F2} deg in: {9}); outlines behind {10:F1} / over {11:F1}; {12} readable meshes, {13} boxed",
                 mode,panelName,Down(eye,panel.position),Vector3.Distance(eye,panel.position),bottom,top,topName,hidden,worst,where,game.OutlineBehindDown,game.OutlineOverDown,readable,boxed));
+            // Collected, then asserted once every panel is measured (AllPanels): one hidden panel no longer hides the others'
+            // numbers (2026-12-03).
             if(assertClear)
             {
-                Assert.AreEqual(0,hidden,$"{mode} {panelName}: the board hides part of it from the seat (worst {worst:F2} deg into it: {where})");
-                Assert.Less(bottom,top,$"{mode} {panelName}: its lower edge sits under the board's top edge as seen from the seat ({topName})");
+                if(hidden!=0)PanelFailures.Add($"{mode} {panelName}: the board hides part of it from the seat ({hidden} points, worst {worst:F2} deg into it: {where})");
+                if(!(bottom<top))PanelFailures.Add($"{mode} {panelName}: its lower edge sits under the board's top edge as seen from the seat ({topName})");
             }
         }
+        static readonly List<string> PanelFailures=new();
         // Flat: exactly the placement before headset test 3 (the strip / crowns floors, no outline).
         static void AssertFlatPlacement(FireRescueGame game,string panelName)
         {
@@ -217,6 +220,7 @@ namespace FireRescue.Tests
         }
         IEnumerator AllPanels(string mode,bool tilted)
         {
+            PanelFailures.Clear();
             EmberdeepPlayArea.SetTilted(tilted); // either way: tilted is the default since headset test 4
             yield return Load(3);
             var game=Object.FindFirstObjectByType<FireRescueGame>();var run=game.Run;
@@ -247,6 +251,7 @@ namespace FireRescue.Tests
             Capture(game,"1-"+mode+"-upgrades",upgrades.position+Vector3.down*.12f);
             Capture(game,"1-"+mode+"-upgrades-and-board",upgrades.position+Vector3.down*.3f);
             game.CloseShop();
+            Assert.IsEmpty(PanelFailures,string.Join(" | ",PanelFailures));
         }
         [UnityTest] public IEnumerator FlatPanelsKeepTheirPlace(){File.WriteAllText(Output+"/numbers.txt","");yield return AllPanels("flat",false);}
         [UnityTest] public IEnumerator TiltedBoardHidesNoBetweenLevelPanel(){yield return AllPanels("tilted",true);}
@@ -269,8 +274,9 @@ namespace FireRescue.Tests
             var root=game.Arena.Find("Upgrades panel");int rendered=game.UpgradePicturesRendered;
             Assert.AreEqual(0,Object.FindObjectsByType<Transform>(FindObjectsInactive.Include,FindObjectsSortMode.None).Count(t=>t.name=="Upgrade picture rig" || t.name=="Upgrade picture camera"),"The picture rigs are gone");
             Assert.AreEqual(0,root.GetComponentsInChildren<Transform>(true).Count(t=>t.name=="Upgrade model part" || t.name=="Upgrade model stage"),"No live models on the tiles");
-            var words=new[]{"GEM","PUMP","SLOT","TOWER"};var shown=new List<Texture>();
-            for(int i=0;i<4;i++)
+            var words=new[]{"GEM","PUMP","SLOT","TOWER","REFILL"};var shown=new List<Texture>(); // REFILL 2026-12-03
+            Assert.AreEqual(words.Length,FireRescueGame.UpgradeCount);
+            for(int i=0;i<FireRescueGame.UpgradeCount;i++)
             {
                 var picture=game.UpgradePicture(i);Assert.NotNull(picture,words[i]+" picture");shown.Add(picture);
                 Assert.AreEqual(FireRescueGame.PictureWidthPixels,picture.width);Assert.AreEqual(FireRescueGame.PictureHeightPixels,picture.height);
@@ -305,16 +311,26 @@ namespace FireRescue.Tests
                 }
                 Assert.Less(pictureRect.yMax,FireRescueGame.TileHeight*.5f,"Inside the tile");
             }
-            Assert.AreEqual(4,shown.Distinct().Count(),"Four pictures");
+            Assert.AreEqual(FireRescueGame.UpgradeCount,shown.Distinct().Count(),"A picture each");
+            // Five tiles side by side on the board, inside it, none overlapping; GEM PUMP REFILL SLOT TOWER left to right.
+            var board=root.Find("Upgrades board");float half=board.localScale.x*.5f;var xs=new float[FireRescueGame.UpgradeCount];
+            for(int i=0;i<xs.Length;i++)
+            {
+                xs[i]=root.Find("Upgrade tile "+words[i]).localPosition.x;
+                Assert.Less(Mathf.Abs(xs[i])+FireRescueGame.TileWidth*.5f,half-.04f,words[i]+" stays inside the board");
+            }
+            var order=Enumerable.Range(0,xs.Length).OrderBy(i=>xs[i]).Select(i=>words[i]).ToArray();
+            Assert.AreEqual(new[]{"GEM","PUMP","REFILL","SLOT","TOWER"},order);
+            for(int i=1;i<order.Length;i++)Assert.Greater(xs[System.Array.IndexOf(words,order[i])]-xs[System.Array.IndexOf(words,order[i-1])],FireRescueGame.TileWidth,"No overlap");
             yield return Wait(.3f);Assert.AreEqual(rendered,game.UpgradePicturesRendered,"Rendered once, not every frame");
             CaptureAt(game,"2-upgrades-pictures",root.position,40);Capture(game,"2b-upgrades-seat",root.position);
             // Hover: the green number and arrow and the line stay; SLOT and TOWER swap to their pointed-at pictures.
-            for(int i=0;i<4;i++)
+            for(int i=0;i<FireRescueGame.UpgradeCount;i++)
             {
                 game.ForcedUpgradeHover=i;yield return null;yield return Wait(.25f);
                 Assert.AreEqual(i,game.HoveredUpgrade);Assert.AreNotEqual(FireRescueGame.UpgradesPrompt,game.UpgradeExplainText);
                 Assert.True(game.UpgradeShowsGain(i),"Green arrow and the value after buying");
-                if(i>=2)
+                if(i==2 || i==3)
                 {
                     Assert.True(game.UpgradePictureShowsGain(i),words[i]+" shows its pointed-at picture");Assert.AreSame(game.UpgradeGainPicture(i),game.UpgradePicture(i));
                     Assert.AreNotSame(game.UpgradeIdlePicture(i),game.UpgradePicture(i));
@@ -343,8 +359,11 @@ namespace FireRescue.Tests
                 Assert.AreNotSame(before,game.UpgradeIdlePicture(2),"The tray picture follows the bought tower");Assert.True(before==null,"The old one is released");
                 Assert.LessOrEqual(game.UpgradePicturesRendered-rendered,2);
             }
+            // REFILL: the current rate, then the next one in green on hover.
+            Assert.AreEqual("2.5",game.UpgradeNumberText(4));game.ForcedUpgradeHover=4;yield return null;
+            Assert.AreEqual("5",game.UpgradeNumberText(4));game.ForcedUpgradeHover=-1;yield return null;
             // Released with the game.
-            var all=Enumerable.Range(0,4).SelectMany(i=>new[]{game.UpgradeIdlePicture(i),game.UpgradeGainPicture(i)}).Where(t=>t).ToArray();
+            var all=Enumerable.Range(0,FireRescueGame.UpgradeCount).SelectMany(i=>new[]{game.UpgradeIdlePicture(i),game.UpgradeGainPicture(i)}).Where(t=>t).ToArray();
             Assert.Greater(all.Length,4);
             yield return SceneManager.LoadSceneAsync(EmberdeepSession.FireScene);yield return null;yield return null; // the old game is destroyed
             Assert.True(all.All(t=>t==null),"Pictures released on destroy");
@@ -381,12 +400,12 @@ namespace FireRescue.Tests
             // Everything maxed: no star, however many coins are left.
             SetCoins(run,999999);
             for(int guard=0;guard<200 && game.AnyUpgradeBuyable;guard++)
-                if(!(run.BuyMagicUpgrade() | run.BuyPumpUpgrade() | run.BuySlotUpgrade() | run.BuyTowerUpgrade()))break;
+                if(!(run.BuyMagicUpgrade() | run.BuyPumpUpgrade() | run.BuySlotUpgrade() | run.BuyTowerUpgrade() | run.BuyRefillUpgrade()))break;
             yield return null;yield return null;
             Assert.False(game.AnyUpgradeBuyable,"All maxed");Assert.Greater(run.Coins,0);
-            for(int i=0;i<4;i++)Assert.False(game.UpgradeBuyable(i));
+            for(int i=0;i<FireRescueGame.UpgradeCount;i++)Assert.False(game.UpgradeBuyable(i));
             Assert.True(game.ResultsVisible);Assert.False(game.ResultsUpgradeStarShown,"Maxed: no star");
-            Note(string.Format(C,"maxed with {0} coins left: gem {1}, pump {2}, slot {3}, tower {4}",run.Coins,run.MagicLevel,run.PumpLevel,run.SlotLevel,run.TowerLevel));
+            Note(string.Format(C,"maxed with {0} coins left: gem {1}, pump {2}, slot {3}, tower {4}, refill {5}",run.Coins,run.MagicLevel,run.PumpLevel,run.SlotLevel,run.TowerLevel,run.RefillLevel));
         }
     }
 }

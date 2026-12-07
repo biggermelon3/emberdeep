@@ -9,6 +9,8 @@ namespace PhysicalAssembly.MetaXR
     {
         public IHand Hand { get; private set; }
         public bool IsPinching => latch.IsPinching;
+        public bool Armed => latch.Armed;
+        public float ArmDistance { get => latch.ArmDistance; set => latch.ArmDistance=value; }
         public Func<bool> SuppressSelection;
         public event Action WhenSelected=delegate { };
         public event Action WhenUnselected=delegate { };
@@ -22,6 +24,9 @@ namespace PhysicalAssembly.MetaXR
             // on every tracking recovery would duplicate select/unselect events.
             if(selector) return selector;
             if(!native.Hand.IsConnected || !native.Hand.IsTrackedDataValid) return null;
+            // Swapping selectors mid-select drops the old selector's unselect: the ray would stay selecting (and its
+            // group's poke held off) until a full pinch cycle. Bind once it lets go.
+            if(ray.State==InteractorState.Select) return null;
             selector=native.gameObject.AddComponent<MetaPinchSelector>(); selector.Initialize(native.Hand);
             ray.InjectSelector(selector); return selector;
         }
@@ -49,12 +54,14 @@ namespace PhysicalAssembly.MetaXR
         // The SDK event path and tests both enter through this sample boundary.
         public void ApplySample(bool valid,float distance,bool systemPinch)
         {
-            bool before=latch.IsPinching;
+            bool before=latch.IsPinching,armedBefore=latch.Armed;
             if(SuppressSelection?.Invoke()==true)
             {
                 latch.Reset(); if(before) WhenUnselected(); return;
             }
             bool after=latch.Update(valid,distance,systemPinch);
+            if(latch.Armed!=armedBefore)
+                Debug.Log($"METAHACKTHONE_PINCH {(Hand==null?name:Hand.Handedness.ToString())} {(latch.Armed?"armed":"disarmed")} distance={distance:F3} valid={valid}");
             if(before==after) return;
             Debug.Log($"METAHACKTHONE_PINCH {(Hand==null?name:Hand.Handedness.ToString())} {(after?"down":"up")} distance={distance:F3} system={systemPinch}");
             if(after) WhenSelected(); else WhenUnselected();

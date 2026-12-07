@@ -1,0 +1,651 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cabf1f12b60c2ee4ca2ba7196436dc59, type: 3}
+  m_Name: Sheepfold
+  m_EditorClassIdentifier: FireRescue.Runtime::FireRescue.EmberdeepLevelAsset
+  Id: sheepfold
+  NameEn: FERN SLOPE
+  NameZh: "\u8568\u5761"
+  ChipEn: ANIMALS
+  ChipZh: "\u52A8\u7269"
+  ChipIcon: 3
+  Lesson: 8
+  Notes: 'Stage 7, incident 6: FERN SLOPE (SHEEPFOLD until 2026-12-06), a big flock
+    in a windy meadow (LEVELS 2026-12-03) Nine sheep (a full row on the bank: FireRun.PastureRowSlots;
+    more would stand on each other there) close behind a short hedge, a meadow in
+    front with two patches alight, two hedge fires, and the wind blowing from the
+    meadow into the hedge and the flock; it swings right at 30 s. The fan''s level:
+    the flock catches in rows. No pieces. Without the fan the bot takes ~1.4x as
+    long (26.6 s against 37.9). JAGGED 2026-12-04: the meadow''s front-left corner
+    tree is cut, a two-tile bay opens in its front right, and the hedge''s front-left
+    tree is cut (10 trees and 10 grass -> 7 and 9). Cutting the meadow''s left side
+    instead (or the front middle) left the fan worth nothing here (the bot cleared
+    as fast without it). After the waiting flock (cs:416) the first hedge fire moved
+    to the hedge''s left corner (it was the tree two to the right): the old one split
+    the nine players 28-71 s. Same clocks.'
+  Columns: 8
+  FieldLines: 5
+  Tiles:
+  - Column: 2
+    Row: 0
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 4
+    Row: 0
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 1
+    Row: 0
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 3
+    Row: 0
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 5
+    Row: 0
+    Kind: 1
+    Field: 1
+    Burning: 1
+    Height: -1
+    Yaw: 0
+  - Column: 0
+    Row: 1
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 2
+    Row: 1
+    Kind: 1
+    Field: 1
+    Burning: 1
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: 1
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: 1
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 3
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 0
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 1
+    Height: 1
+    Yaw: 0
+  - Column: 2
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 6
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 1
+    Height: -1
+    Yaw: 0
+  - Column: 0
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 2
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 8
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -1
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 1
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 3
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -2
+    Row: 0
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: 0
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 8
+    Row: 0
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -1
+    Row: 0
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 7
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 9
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 8
+    Row: 1
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -1
+    Row: 1
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 1
+    Row: 1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 9
+    Row: 1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -2
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 8
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -1
+    Row: 2
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 1
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 3
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 9
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 0
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 2
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 8
+    Row: 3
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: -1
+    Row: 3
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 1
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 3
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: 3
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 9
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: -2
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 0
+    Row: 4
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 2
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 4
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 8
+    Row: 4
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: -1
+    Row: 4
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 1
+    Row: 4
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 3
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 5
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 7
+    Row: 4
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -2
+    Row: 5
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 0
+    Row: 5
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 2
+    Row: 5
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: 5
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: 5
+    Kind: 1
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 8
+    Row: 5
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -1
+    Row: 5
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 1
+    Row: 5
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 3
+    Row: 5
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 5
+    Row: 5
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 7
+    Row: 5
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 0
+    Row: 6
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 2
+    Row: 6
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 6
+    Row: 6
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 8
+    Row: 6
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -1
+    Row: 6
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  SheepHomes:
+  - {x: -2.9877875, y: 6.3500004}
+  - {x: -1.9918584, y: 6.3500004}
+  - {x: -0.9959292, y: 6.3500004}
+  - {x: 0, y: 6.3500004}
+  - {x: 0.9959291, y: 6.3500004}
+  - {x: 1.9918582, y: 6.3500004}
+  - {x: 2.9877875, y: 6.3500004}
+  - {x: -1.9918584, y: 7.5}
+  - {x: 1.9918582, y: 7.5}
+  CabinSpots: []
+  CabinSpotYaws: []
+  Seed: 12579
+  AutoRiverSide: -1
+  TreeCatch: 8
+  TreeBurn: 62
+  StartHeat: 100
+  BurnLimit: 5
+  Wind:
+    Degrees: 0
+    Strength: 0.8
+    ShiftAt: 30.25
+    ShiftDegrees: 90
+    ShiftStrength: 0.8
+  Towers: 0
+  Fan: 1
+  TowerHints: []
+  Hour: 17.8
+  Par: 60
+  Star2MaxBurnt: 0
+  MinSheep: 0
+  ClearCoins: 175
+  SheepCoins: 80

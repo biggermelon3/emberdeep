@@ -12,7 +12,7 @@ namespace PhysicalAssembly
         public bool NeedsFullGripConfidence => world.HeldPart(hand) && fist;
         public const float TrackingGrace=.35f;
         public HandGrabDriver(AssemblyWorld world,int hand) { this.world=world; this.hand=hand; }
-        public void Sample(bool tracked,float tipDistance,bool systemPinch,Pose pose,AssemblyPart candidate,bool allowStart,float now,float gripStrength=0)
+        public void Sample(bool tracked,float tipDistance,bool systemPinch,Pose pose,AssemblyPart candidate,bool allowStart,float now,float gripStrength=0,bool allowJoin=true)
         {
             if(world.FloatingBuild && world.HeldPart(hand)) {
                 if(!tracked) { openSince=-1; frozen=true; world.FreezeHold(hand); return; }
@@ -43,7 +43,7 @@ namespace PhysicalAssembly
                 else world.SetHoldPose(hand,pose);
                 return;
             }
-            if(allowStart && closed && !before && candidate && world.TryGrab(hand,candidate,pose)) { fist=gripStrength>=GrabLatch.FullGripThreshold; frozen=false; openSince=-1; }
+            if(allowStart && closed && !before && candidate && world.TryGrab(hand,candidate,pose,allowJoin)) { fist=gripStrength>=GrabLatch.FullGripThreshold; frozen=false; openSince=-1; }
         }
         public void Cancel() { world.Release(hand,false); grab.Reset(); }
     }

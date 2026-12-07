@@ -11,6 +11,15 @@ namespace FireRescue
     public sealed class EmberdeepHammerPumpView : MonoBehaviour
     {
         public const float CapRadius=.04f, CapTopHeight=.272f;
+        // The "gem empty" glow's height over the cap top (CapTopHeight is the textured pump's highest point).
+        public const float GlowLift=.0015f;
+        // The textured water pump (ArtV2/WaterPump, from Tripo, 2026-12-05): metres, rod axis at the origin, disc top at
+        // CapTopHeight, spout toward +x with a SpoutMouth empty, emblem toward -z. PumpPlunger (rod + disc) is the cap.
+        // Missing prefab: the art kit's WellPump and the blockout cap, as before.
+        public const string ModelPath="EmberdeepArtV2/HammerPump";
+        // The textured pump turned about its rod (degrees, left-side pump): the spout swings from inward (+x) to inward and
+        // ahead, toward the board and the gem, and the emblem turns to the seat (user request 2026-12-05). Mirrored on the right.
+        public const float ModelYaw=-45f;
         static readonly Color Cyan=new(.30f,.86f,.95f), Gold=new(1f,.78f,.32f), Cream=new(.94f,.88f,.75f), Brass=new(.78f,.60f,.30f);
         public Transform Cap {get;private set;}
         public Transform Spout {get;private set;}
@@ -34,8 +43,9 @@ namespace FireRescue
         struct Splash {public float Age,Units;public bool OnBeat;public Vector3 Start;}
         readonly List<Splash> splashes=new();
         readonly List<Vector3> path=new();
-        Transform plunger;
+        Transform plunger,model;
         Renderer capRenderer,capBand;
+        Color capRest=Cream;
         MaterialPropertyBlock block;
         EmberdeepFxBuilder fx;
         float plunge,flash,clock;
@@ -45,7 +55,14 @@ namespace FireRescue
         public void Build(Material body,Material dark,Material water,EmberdeepArtLibrary art)
         {
             if(built)return;built=true;block=new MaterialPropertyBlock();
-            var pump=art?art.Create("WellPump",transform,new Vector3(.13f,0,-.065f)):null;
+            Transform pump=null,disc=null,mouth=null;
+            var prefab=Resources.Load<GameObject>(ModelPath);
+            if(prefab)
+            {
+                model=pump=Instantiate(prefab,transform,false).transform;model.localRotation=Quaternion.Euler(0,ModelYaw,0);
+                disc=pump.Find("PumpPlunger");mouth=pump.Find("PumpSpout/SpoutMouth");
+            }
+            else if(art)pump=art.Create("WellPump",transform,new Vector3(.13f,0,-.065f));
             Authored=pump;
             if(pump)
             {
@@ -59,12 +76,21 @@ namespace FireRescue
                 var spout=Part("Pump spout",PrimitiveType.Cylinder,transform,new Vector3(.075f,.15f,0),new Vector3(.024f,.05f,.024f),body,new Color(.13f,.43f,.39f));
                 spout.localRotation=Quaternion.Euler(0,0,-75);
             }
-            Spout=new GameObject("Spout mouth").transform;Spout.SetParent(transform,false);Spout.localPosition=new Vector3(.142f,.142f,-.044f);
+            if(mouth){Spout=mouth;Spout.name="Spout mouth";}
+            else{Spout=new GameObject("Spout mouth").transform;Spout.SetParent(transform,false);Spout.localPosition=new Vector3(.142f,.142f,-.044f);}
             plunger=new GameObject("Hammer plunger").transform;plunger.SetParent(transform,false);
-            Part("Plunger rod",PrimitiveType.Cylinder,plunger,new Vector3(0,.226f,0),new Vector3(.014f,.03f,.014f),dark,new Color(.18f,.20f,.20f));
+            var rod=Part("Plunger rod",PrimitiveType.Cylinder,plunger,new Vector3(0,.226f,0),new Vector3(.014f,.03f,.014f),dark,new Color(.18f,.20f,.20f));
             Cap=Part("Hammer cap",PrimitiveType.Sphere,plunger,new Vector3(0,CapTopHeight-.014f,0),new Vector3(CapRadius*2,.028f,CapRadius*2),body,Cream);
             capRenderer=Cap.GetComponent<Renderer>();
             capBand=Part("Hammer cap band",PrimitiveType.Cylinder,plunger,new Vector3(0,CapTopHeight-.019f,0),new Vector3(CapRadius*2.05f,.004f,CapRadius*2.05f),body,Brass).GetComponent<Renderer>();
+            if(disc)
+            {
+                // The model's rod and disc ride the plunger and take the cap's glow and strike flash (white: the texture as
+                // painted). The blockout rod, cap and band stay as anchors with their renderers off.
+                disc.SetParent(plunger,false);disc.name="Hammer disc";
+                rod.GetComponent<Renderer>().enabled=false;capRenderer.enabled=false;capBand.enabled=false;
+                capRenderer=disc.GetComponent<Renderer>();capBand=null;capRest=Color.white;
+            }
             // Kept outside the pump hierarchy: hand contact and the sky outline read the pump's own meshes only.
             fxHost=new GameObject("Pump glow, beat ring and splash");fxHost.transform.SetParent(transform.parent,false);var host=fxHost;
             fx=new EmberdeepFxBuilder(host,"Emberdeep pump effects");
@@ -74,6 +100,9 @@ namespace FireRescue
         public void SetSide(bool left,Quaternion arenaRotation)
         {
             transform.rotation=arenaRotation*Quaternion.Euler(0,left?0:180,0);
+            // The textured pump is mirrored as well as turned on the right, so its emblem keeps facing the player; under
+            // the mirror the yaw turns the other way.
+            if(model){model.localScale=new Vector3(1,1,left?1:-1);model.localRotation=Quaternion.Euler(0,left?ModelYaw:-ModelYaw,0);}
         }
         public void Strike(float units,bool onBeat)=>Strike(units,onBeat?EmberdeepPumpGrade.OnBeat:EmberdeepPumpGrade.Plain);
         public void Strike(float units,EmberdeepPumpGrade grade)
@@ -101,7 +130,7 @@ namespace FireRescue
             ApproachRadius=rhythm?CapRadius*Mathf.Lerp(EmberdeepWaterTuning.BeatApproachRing,EmberdeepWaterTuning.BeatTargetRing,phase):0;
             float pulse=glow?.5f+.5f*Mathf.Sin(clock*6):0;
             // The hover tint steps aside while a beat runs: it would read as a second timing signal.
-            var capColor=Color.Lerp(Cream,Cyan,glow?.35f+.45f*pulse:hover && !rhythm?.25f:0);
+            var capColor=Color.Lerp(capRest,Cyan,glow?.35f+.45f*pulse:hover && !rhythm?.25f:0);
             capColor=Color.Lerp(capColor,FlashColor,flash*.75f);
             Tint(capRenderer,capColor);Tint(capBand,Color.Lerp(Brass,FlashColor,flash*.6f));
             // Splashes travel even off camera so their water always lands.
@@ -119,7 +148,10 @@ namespace FireRescue
             var top=CapTop;var axisA=transform.right;var axisB=transform.forward;
             if(glow)
             {
-                fx.Dot(top+Up*.01f+(eye-top).normalized*.02f,right,up,.075f+.012f*pulse,new Color(Cyan.r,Cyan.g,Cyan.b,.22f+.28f*pulse));
+                // Lies in the cap's plane just over the plunger disc, the pump's highest point, so no seat sees it cut: a
+                // camera-facing disc stood through the cap and the cap hid half of it (owner's image 2026-12-06,
+                // EmberdeepPumpGlowPlayTests).
+                fx.Dot(top+Up*GlowLift,axisA,axisB,.075f+.012f*pulse,new Color(Cyan.r,Cyan.g,Cyan.b,.22f+.28f*pulse));
                 fx.Ring(top+Up*.002f,axisA,axisB,CapRadius*(1.35f+.5f*Mathf.Repeat(clock*.9f,1)),.003f,new Color(Cyan.r,Cyan.g,Cyan.b,.55f*(1-Mathf.Repeat(clock*.9f,1))));
             }
             if(rhythm)
@@ -143,20 +175,62 @@ namespace FireRescue
             float p=Mathf.Clamp01(s.Age/EmberdeepWaterTuning.SplashFlightSeconds);
             float tail=Mathf.Max(0,p-.4f);
             var start=Spout?Spout.position:s.Start;
-            float lift=Mathf.Clamp(Vector3.Distance(start,gem)*.35f,.04f,.16f);
+            SplashCurve(start,gem,transform.position,Up,out var leave,out var over);
             path.Clear();
-            for(int i=0;i<=10;i++){float t=Mathf.Lerp(tail,p,i/10f);path.Add(Arc(start,gem,lift,t));}
+            for(int i=0;i<=10;i++){float t=Mathf.Lerp(tail,p,i/10f);path.Add(SplashAt(start,leave,over,gem,t));}
             var color=s.OnBeat?new Color(.75f,.95f,1,.9f):new Color(Cyan.r,Cyan.g,Cyan.b,.85f);
             fx.Ribbon(path,path.Count,eye,s.OnBeat?.010f:.008f,color,.3f);
-            var head=Arc(start,gem,lift,p);
+            var head=SplashAt(start,leave,over,gem,p);
             fx.Dot(head,right,up,.012f,new Color(.8f,.97f,1,.9f));
             for(int i=0;i<3;i++)
             {
                 float t=Mathf.Max(0,p-.08f*(i+1));
-                fx.Dot(Arc(start,gem,lift,t)+up*(.006f*Mathf.Sin(i*2.1f+s.Age*20))+right*(.005f*(i-1)),right,up,.006f,new Color(.6f,.9f,1,.65f));
+                fx.Dot(SplashAt(start,leave,over,gem,t)+up*(.006f*Mathf.Sin(i*2.1f+s.Age*20))+right*(.005f*(i-1)),right,up,.006f,new Color(.6f,.9f,1,.65f));
             }
         }
-        static Vector3 Arc(Vector3 a,Vector3 b,float lift,float t)=>Vector3.Lerp(a,b,t)+Vector3.up*(lift*4*t*(1-t));
+
+        // The splash's path (owner 2026-12-06: the water ran into the pump). The mouth sits just inside the spout's tip, and
+        // the spout points outward and ~30 deg down, so the stream first pours out past the tip (out LeaveOut, down
+        // LeaveDrop) and then arcs over and falls into the gem: a cubic curve mouth -> leave -> over the gem -> gem. Before,
+        // it headed straight for the gem, so a gem up and inward (the usual case: the water hand ahead of the pump) sent it up
+        // through the spout's tip, and one beyond the pump through the column. Until the curve clears the pump, the over
+        // point rises (RaiseStep) and the leave point reaches further out (ReachStep: the stream turns later, past the tip).
+        // Clear: it leaves through the tip's open end (no higher than the mouth until past it), never comes within
+        // KeepOutRadius of the rod below KeepOutOver over the cap (column, leaves, plunger), and never returns over the spout
+        // (EmberdeepPumpSplashTests, against the model's own mesh). rodBase/rodUp: the rod axis (the pump's origin and up).
+        public const float LeaveOut=.05f,LeaveDrop=.025f,KeepOutRadius=.09f,KeepOutOver=.025f,RaiseStep=.025f,ReachStep=.012f;
+        public const int RaiseSteps=24,ClearanceSamples=48;
+        public static void SplashCurve(Vector3 mouth,Vector3 gem,Vector3 rodBase,Vector3 rodUp,out Vector3 leave,out Vector3 over)
+        {
+            rodUp=rodUp.sqrMagnitude>1e-8f?rodUp.normalized:Vector3.up;
+            var outward=Vector3.ProjectOnPlane(mouth-rodBase,rodUp);
+            if(outward.sqrMagnitude<1e-8f)outward=Vector3.ProjectOnPlane(gem-mouth,rodUp);
+            outward=outward.sqrMagnitude>1e-8f?outward.normalized:Vector3.zero;
+            float lift=Mathf.Clamp(Vector3.Distance(mouth,gem)*.35f,.04f,.16f),reach=LeaveOut;
+            over=gem+rodUp*(lift*1.5f);leave=mouth+outward*reach-rodUp*LeaveDrop;
+            for(int k=0;k<RaiseSteps && !SplashClears(mouth,leave,over,gem,rodBase,rodUp,outward);k++)
+            {over+=rodUp*RaiseStep;reach+=ReachStep;leave=mouth+outward*reach-rodUp*LeaveDrop;}
+        }
+        public static Vector3 SplashAt(Vector3 a,Vector3 leave,Vector3 over,Vector3 b,float t)
+        {
+            float u=1-t;return u*u*u*a+3*u*u*t*leave+3*u*t*t*over+t*t*t*b;
+        }
+        static bool SplashClears(Vector3 mouth,Vector3 leave,Vector3 over,Vector3 gem,Vector3 rodBase,Vector3 rodUp,Vector3 outward)
+        {
+            float mouthOut=Vector3.Dot(mouth-rodBase,outward),mouthUp=Vector3.Dot(mouth-rodBase,rodUp);
+            bool left=false;
+            for(int i=1;i<=ClearanceSamples;i++)
+            {
+                var q=SplashAt(mouth,leave,over,gem,i/(float)ClearanceSamples)-rodBase;
+                float h=Vector3.Dot(q,rodUp);var flat=q-rodUp*h;
+                float o=Vector3.Dot(flat,outward),side=(flat-outward*o).magnitude;
+                if(!left && o<mouthOut+.012f && h>mouthUp+.004f)return false; // out through the top of the tip
+                if(h<CapTopHeight+KeepOutOver && flat.sqrMagnitude<KeepOutRadius*KeepOutRadius)return false;
+                bool spout=o>KeepOutRadius*.5f && o<mouthOut+.015f && side<.035f && h>mouthUp-.015f && h<mouthUp+.06f;
+                if(!spout)left=true;else if(left)return false;
+            }
+            return true;
+        }
         Transform Part(string name,PrimitiveType type,Transform parent,Vector3 at,Vector3 scale,Material material,Color color)
         {
             var go=GameObject.CreatePrimitive(type);go.name=name;go.transform.SetParent(parent,false);go.transform.localPosition=at;go.transform.localScale=scale;

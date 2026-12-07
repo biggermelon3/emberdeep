@@ -17,6 +17,37 @@ namespace FireRescue.Tests
         const string SoundKey="Emberdeep.Sound";
         const float Open=.04f,Closed=.01f,Dt=.02f;
         EmberdeepCamp camp;
+        [UnityTest]
+        public IEnumerator CreditsPreviewDancesAndReturnsWithoutChangingTheExpedition()
+        {
+            var run=EmberdeepSession.Run;
+            var head=camp.Player.ViewCamera.transform;
+            var position=head.position;var rotation=head.rotation;
+            camp.SettingsButton("Credits").Press();
+            camp.enabled=true;
+            Assert.AreEqual(EmberdeepCamp.MenuPage.Credits,camp.ActivePage);
+            var dancers=camp.MenuRoot.GetComponentInChildren<EmberdeepSheepView>();
+            Assert.NotNull(dancers);
+            Assert.AreEqual(6,dancers.Count);
+            Assert.IsTrue(dancers.Authored);
+            var names=new[]{"Anran Gong","Chenghao Li","Yiyang Li","Lei Qian","Dan Qiao","Ruizhe Shen"};
+            for(int i=0;i<dancers.Count;i++)
+            {
+                Assert.NotNull(dancers.SheepRoot(i).Find(names[i]));
+                Assert.AreEqual(EmberdeepCamp.CastAnimal(names[i]),dancers.KindOf(i),names[i]+" dances as their own animal");
+            }
+            // The dance moves the rig (owner 2026-12-05: the Quirky animals; their body bone bounces on the beat).
+            var body=dancers.BodyOf(0);
+            var first=body.localRotation;var firstAt=body.localPosition;
+            yield return new WaitForSecondsRealtime(.15f);
+            Assert.True(Quaternion.Angle(first,body.localRotation)>1 || (body.localPosition-firstAt).magnitude>1e-4f,"the dancer moves");
+            Assert.AreEqual(position,head.position);
+            Assert.AreEqual(rotation,head.rotation);
+            camp.SettingsButton("Replay credits").Press();
+            camp.SettingsButton("Leave credits").Press();
+            Assert.AreEqual(EmberdeepCamp.MenuPage.Main,camp.ActivePage);
+            Assert.AreSame(run,EmberdeepSession.Run);
+        }
         bool hadSoundPreference;
         int soundPreference;
         float audioVolume;

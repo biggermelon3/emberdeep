@@ -24,7 +24,6 @@ namespace ShadowWorkshopIntegration.Editor
         [Serializable] class Tolerance { public int pixels; public float region,cover,spill,piece; }
         [Serializable] class Data { public int version; public Tolerance tolerance; public Swatch[] materials; public Item[] objects; public Level[] levels; }
 
-        [MenuItem("MetaHackthone/Shadow Workshop/Import everyday objects")]
         public static void Import()
         {
             var data=JsonUtility.FromJson<Data>(File.ReadAllText(Source));
@@ -56,8 +55,10 @@ namespace ShadowWorkshopIntegration.Editor
             {
                 string path=materialFolder+"/"+swatch.name+".mat";var material=AssetDatabase.LoadAssetAtPath<Material>(path);
                 if(!material){material=new Material(shader);AssetDatabase.CreateAsset(material,path);}
-                var color=new Color(swatch.color[0],swatch.color[1],swatch.color[2]);
-                material.SetColor("_BaseColor",color);material.SetFloat("_Smoothness",swatch.smoothness);EditorUtility.SetDirty(material);materials[swatch.name]=material;
+                // A material given a printed texture in Unity (e.g. ticket / ticket band) keeps its own tint and smoothness.
+                if(!material.GetTexture("_BaseMap")){var color=new Color(swatch.color[0],swatch.color[1],swatch.color[2]);
+                    material.SetColor("_BaseColor",color);material.SetFloat("_Smoothness",swatch.smoothness);EditorUtility.SetDirty(material);}
+                materials[swatch.name]=material;
             }
             var meshes=new Dictionary<string,(Mesh mesh,Material[] materials)>();
             foreach(var item in objects)
@@ -66,10 +67,24 @@ namespace ShadowWorkshopIntegration.Editor
                 if(!mesh){mesh=new Mesh();AssetDatabase.CreateAsset(mesh,path);}else mesh.Clear();
                 mesh.name=item.name;var v=new Vector3[item.vertices.Length/3];for(int i=0;i<v.Length;i++)v[i]=new Vector3(item.vertices[i*3],item.vertices[i*3+1],item.vertices[i*3+2]);
                 mesh.vertices=v;mesh.subMeshCount=item.submeshes.Length;for(int s=0;s<item.submeshes.Length;s++)mesh.SetTriangles(item.submeshes[s].triangles,s);
-                mesh.RecalculateNormals();mesh.RecalculateBounds();EditorUtility.SetDirty(mesh);
+                mesh.RecalculateNormals();mesh.RecalculateBounds();mesh.uv=PlanarUVs(mesh);EditorUtility.SetDirty(mesh);
                 meshes[item.name]=(mesh,item.submeshes.Select(s=>materials[s.material]).ToArray());
             }
             return meshes;
+        }
+        // Front-on UVs across the mesh's thinnest axis, 0..1 over its outline, so flat props (the boarding pass) can take a
+        // printed texture: the back face is mirrored to read the right way round, and edges pick up the outline's border pixels.
+        public static Vector2[] PlanarUVs(Mesh mesh)
+        {
+            var b=mesh.bounds;var size=b.size;int a=size.x<=size.y&&size.x<=size.z?0:size.y<=size.z?1:2;
+            int u=a==0?2:0,w=a==1?2:1;float mirror=a==2?1:-1; // (z,y) for x-thin, (x,z) for y-thin, (x,y) for z-thin
+            var v=mesh.vertices;var n=mesh.normals;var uv=new Vector2[v.Length];
+            for(int i=0;i<v.Length;i++)
+            {
+                float s=size[u]>0?(v[i][u]-b.min[u])/size[u]:0,t=size[w]>0?(v[i][w]-b.min[w])/size[w]:0;
+                uv[i]=new Vector2(n[i][a]*mirror>.5f?1-s:s,t);
+            }
+            return uv;
         }
 
         public const string TorchSource="Assets/ShadowWorkshop/Art/Torch/TorchObjects.json";
@@ -79,7 +94,6 @@ namespace ShadowWorkshopIntegration.Editor
         [Serializable] class TorchData { public int version; public Compare compare; public Swatch[] materials; public Item[] objects; public TorchLevelData[] levels; }
 
         // Tools/ShadowArt/build_torch.py output -> Art/Torch meshes and materials, Resources/ShadowArt/Torch levels.
-        [MenuItem("MetaHackthone/Shadow Workshop/Import torch levels")]
         public static void ImportTorch()
         {
             var data=JsonUtility.FromJson<TorchData>(File.ReadAllText(TorchSource));
@@ -105,7 +119,6 @@ namespace ShadowWorkshopIntegration.Editor
         [Serializable] class Torch2Data { public int version; public Room room; public Compare compare; public Swatch[] materials; public Item[] objects; public Torch2LevelData[] levels; }
 
         // Tools/ShadowArt/build_torch2.py output -> Art/Torch2 meshes and materials, Resources/ShadowArt/Torch2 levels.
-        [MenuItem("MetaHackthone/Shadow Workshop/Import torch levels 2")]
         public static void ImportTorch2()
         {
             var data=JsonUtility.FromJson<Torch2Data>(File.ReadAllText(Torch2Source));
@@ -124,6 +137,8 @@ namespace ShadowWorkshopIntegration.Editor
                 level.title=source.title;level.button=source.button;level.riddle=source.riddle;level.hint=source.hint;level.complete=source.complete;
                 level.accent=new Color(source.accent[0],source.accent[1],source.accent[2]);level.lamps=source.lamps;
                 level.solution=Torch2Projection.Pose(source.solution[0],source.solution[1]);level.start=Torch2Projection.Pose(source.start[0],source.start[1]);level.bothFaces=false;
+                // build_torch2.py checks its starts and thresholds against the solution alone, so no flips count here.
+                level.flips=Torch2Flips.None;
                 level.tolerance=data.compare.tolerance;level.coverMin=data.compare.cover;level.spillMax=data.compare.spill;level.iouMin=source.iou_min>0?source.iou_min:data.compare.iou;
                 level.pieces=source.pieces.Select(p=>new Torch2Piece{label=p.label,mesh=meshes[p.@object].mesh,materials=meshes[p.@object].materials,position=V(p.position),euler=V(p.euler),scale=Vector3.one}).ToArray();
                 EditorUtility.SetDirty(level);

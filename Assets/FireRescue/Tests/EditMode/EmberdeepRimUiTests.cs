@@ -177,18 +177,27 @@ namespace FireRescue.Tests
         }
         [Test] public void RimAndPanelsFollowTheMeasuredPlinth()
         {
-            // Token and hourglass on the water-hand front corner since the pump took the free-hand one (side is the free-hand
-            // sign), in from the rounded corner of the compact plinth. The bell floats over the field's centre (headset test 2).
+            // The token on the water-hand front corner since the pump took the free-hand one (side is the free-hand sign), in
+            // from the rounded corner of the compact plinth (the hourglass that shared it is gone, 2026-12-05). The bell floats
+            // over the field (headset test 2; its front third since 2026-12-05).
             var board=EmberdeepRimHud.DefaultBoard;
             var today=EmberdeepRimHud.LayoutFor(board,1);
             Assert.AreEqual(1,today.Size,1e-3f);Assert.AreEqual(today.UnitsPerMetre*EmberdeepRimHud.StripScale,today.StripUnitsPerMetre,1e-4f);
             Assert.AreEqual(.015f-5.555f*EmberdeepRimHud.TokenAcross,today.Token.x,.01f);Assert.AreEqual(-.55f+EmberdeepRimHud.TokenIn*12.5f,today.Token.z,.01f);
-            Assert.AreEqual(.015f-5.555f*EmberdeepRimHud.HourglassAcross,today.Hourglass.x,.01f);Assert.AreEqual(.3f,today.Hourglass.z,.01f);
-            Assert.Less(Mathf.Abs(today.Token.x-today.Hourglass.x),Mathf.Abs(today.Token.x)*.5f,"token and hourglass share the corner");
-            Assert.AreEqual(board.center.x,today.Bell.x,1e-4f,"The bell floats over the middle");Assert.AreEqual(EmberdeepRimHud.DefaultField.y,today.Bell.z,1e-4f);
+            // Round 3 (2026-12-05): no farther than BellAhead from the default eye, so in front of the field's front third.
+            float bellZ=Mathf.Min(EmberdeepRimHud.DefaultField.y,EmberdeepRimHud.DefaultEye.z+EmberdeepRimHud.BellAhead/FireMiniature.Scale);
+            // Held in front of the field, it stands BellAsideNear off the vane's line (the middle's side of it).
+            float vaneX=EmberdeepWeathervane.Anchor.x,aside=EmberdeepRimHud.BellAsideNear/FireMiniature.Scale;
+            Assert.AreEqual(vaneX+(board.center.x>=vaneX?1:-1)*Mathf.Max(Mathf.Abs(board.center.x-vaneX),aside),today.Bell.x,1e-4f,"Aside of the middle, near");
+            Assert.AreEqual(bellZ,today.Bell.z,1e-4f);
             Assert.AreEqual(board.max.y+EmberdeepRimHud.CanopyTop+EmberdeepRimHud.BellClear*today.UnitsPerMetre,today.Bell.y,1e-4f,"Its base just over the crowns");
             var field=new Vector2(1.2f,4.15f);var atField=EmberdeepRimHud.LayoutFor(board,1,EmberdeepRimHud.DefaultEye,field);
-            Assert.AreEqual(field.x,atField.Bell.x,1e-4f,"Over this level's field");Assert.AreEqual(field.y,atField.Bell.z,1e-4f);
+            Assert.AreEqual(vaneX+Mathf.Max(field.x-vaneX,aside),atField.Bell.x,1e-4f,"This level's side, BellAsideNear out");Assert.AreEqual(Mathf.Min(field.y,bellZ),atField.Bell.z,1e-4f);
+            // A board pulled close enough that the field is within BellAhead of the eye (10 cm to spare).
+            var farEye=new Vector3(EmberdeepRimHud.DefaultEye.x,EmberdeepRimHud.DefaultEye.y,field.y-(EmberdeepRimHud.BellAhead-.1f)/FireMiniature.Scale);
+            var near=EmberdeepRimHud.LayoutFor(board,1,farEye,field);
+            Assert.AreEqual(Mathf.Min(field.y,farEye.z+EmberdeepRimHud.BellAhead/FireMiniature.Scale),near.Bell.z,1e-4f,"A board pulled close keeps the bell over the field");
+            Assert.AreEqual(field.x,near.Bell.x,1e-4f,"over this level's field spot");
             var mirrored=EmberdeepRimHud.LayoutFor(board,-1);
             Assert.AreEqual(-today.Token.x+2*board.center.x,mirrored.Token.x,1e-4f,"The token mirrors to the other hand");
             // Headset test 2026-11-22: the readout strip stands centred behind the back edge (the vane's gap in its middle),
@@ -223,11 +232,10 @@ namespace FireRescue.Tests
                 Assert.Greater(l.Size,1,"A wider board gets a larger rim");Assert.LessOrEqual(l.Size,EmberdeepRimHud.MaxSize);
                 Assert.Greater(l.Strip.z,shrunk.max.z,"The strip stands behind the back edge");
                 Assert.Greater(l.Token.z,shrunk.min.z);Assert.Greater(l.Bell.z,shrunk.min.z);Assert.Less(l.Bell.z,shrunk.max.z);
-                Assert.AreEqual(shrunk.max.y,l.Hourglass.y,1e-4f,"The hourglass stands on the raised top");
                 Assert.AreEqual(shrunk.max.y+EmberdeepRimHud.CanopyTop+EmberdeepRimHud.BellClear*l.UnitsPerMetre,l.Bell.y,1e-4f,"The bell floats over the raised canopy");
-                Assert.Less((l.Token.x-shrunk.center.x)*side,0,"Water-hand side");Assert.Less((l.Hourglass.x-shrunk.center.x)*side,0);Assert.Less(Mathf.Abs(l.Token.x-shrunk.center.x),shrunk.extents.x);
-                Assert.AreEqual(shrunk.center.x,l.Bell.x,1e-4f,"The bell does not mirror");
-                Assert.Less(l.Token.z,shrunk.center.z,"The token stays on the front half, in reach");Assert.Less(l.Hourglass.z,shrunk.center.z);
+                Assert.Less((l.Token.x-shrunk.center.x)*side,0,"Water-hand side");Assert.Less(Mathf.Abs(l.Token.x-shrunk.center.x),shrunk.extents.x);
+                Assert.AreEqual(EmberdeepRimHud.BellX(new Vector2(shrunk.center.x,EmberdeepRimHud.DefaultField.y),shrunk.min.z,shrunk.max.z,shrunkEye,shrunk),l.Bell.x,1e-4f,"The bell does not mirror with the token");
+                Assert.Less(l.Token.z,shrunk.center.z,"The token stays on the front half, in reach");
             }
             var behind=FireRescueGame.ResultsAnchorFor(shrunk,shrunkEye);Assert.Greater(behind.z,shrunk.max.z);Assert.AreEqual(shrunk.center.x,behind.x,1e-4f);
             Assert.AreEqual(FireRescueGame.PanelDown,Down(behind,shrunkEye),1e-3f,"The same angle under the eye");
@@ -274,8 +282,10 @@ namespace FireRescue.Tests
             var run=new FireRun(goddessTutorial:true);
             for(int s=0;s<run.StageCount;s++)
             {Assert.IsNotEmpty(FireRescueGame.LevelName(run,s));Assert.IsNotEmpty(FireRescueGame.LevelChip(s));Assert.False(FireRescueGame.LevelChip(s).Contains(" "),"Chips are one word");}
-            Assert.AreEqual(6,run.StageCount);Assert.AreEqual(run.StageCount,FireRun.LevelNames.Length);Assert.AreEqual("SHEEP MEADOW",FireRescueGame.LevelName(run,0));Assert.AreEqual(FireRun.LevelNames[1],FireRescueGame.LevelName(run,FireRun.PalmLessons));
-            Assert.AreEqual("EMBERDEEP",FireRescueGame.LevelName(run,5));Assert.AreEqual("PUMP",FireRescueGame.LevelChip(1));
+            Assert.AreEqual(10,run.StageCount);Assert.AreEqual(run.StageCount,FireRun.LevelNames.Length);Assert.AreEqual("CLOVER MEADOW",FireRescueGame.LevelName(run,0));Assert.AreEqual(FireRun.LevelNames[1],FireRescueGame.LevelName(run,FireRun.PalmLessons));
+            Assert.AreEqual("EMBERDEEP",FireRescueGame.LevelName(run,run.StageCount-1));Assert.AreEqual("PUMP",FireRescueGame.LevelChip(1));
+            // 10 levels (LEVELS 2026-12-03): the fan lesson's chip, the finale's chip on the last level.
+            Assert.AreEqual("FAN",FireRescueGame.LevelChip(EmberdeepPlanSpirit.FanStage));Assert.AreEqual("FINALE",FireRescueGame.LevelChip(run.StageCount-1));
             // Text pass (LoopSpec §13): the legacy tool flow keeps its own names.
             Assert.AreEqual(FireRun.Names[0],FireRun.StageNameFor(false,0));Assert.AreEqual(FireRun.Names[4],FireRun.StageNameFor(false,4));
         }

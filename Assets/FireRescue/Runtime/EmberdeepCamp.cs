@@ -13,13 +13,14 @@ namespace FireRescue
     // Hand input comes from the existing tracked-joint provider.
     public sealed partial class EmberdeepCamp : MonoBehaviour
     {
-        public enum MenuPage { Main, Settings, QuitConfirmation, Tutorial, TutorialPrompt }
+        public enum MenuPage { Main, Settings, QuitConfirmation, Tutorial, TutorialPrompt, Credits, Finale }
         public GameObject PlayerPrefab;
         public Material PanelMaterial;
         public MetaPlayerRig Player { get; private set; }
         public bool Transitioning { get; private set; }
         public bool QuitRequested { get; private set; }
         public MenuPage ActivePage { get; private set; }
+        public EmberdeepMusic Music { get; private set; }
         public Transform MenuRoot => panel;
         public bool IsPlaced => placement.IsPlaced;
         public WorkshopButton HoveredButton { get; private set; }
@@ -47,7 +48,7 @@ namespace FireRescue
         OVRDisplay ovrDisplay;
         float nextOriginScan;
         Color oldAmbient;
-        bool oldFog;
+        bool oldFog,keptRenderSettings;
         UnityEngine.Rendering.AmbientMode oldAmbientMode;
 
         void Start()
@@ -55,9 +56,9 @@ namespace FireRescue
             gameObject.AddComponent<EmberdeepLocalizedText>();
             var instance=Instantiate(PlayerPrefab);Player=instance.GetComponentInChildren<MetaPlayerRig>(true);
             Player.Initialize(Player.XRRig,Player.DesktopCamera);
-            hands=gameObject.AddComponent<MetaShadowPlayer>();hands.Player=Player;hands.IndependentPortableAim=true;
+            hands=gameObject.AddComponent<MetaShadowPlayer>();hands.Player=Player;hands.IndependentPortableAim=true;hands.ControllerInput=true;
             var handVisuals=gameObject.AddComponent<EmberdeepHandVisuals>();handVisuals.Configure(hands);
-            oldAmbient=RenderSettings.ambientLight;oldAmbientMode=RenderSettings.ambientMode;oldFog=RenderSettings.fog;
+            oldAmbient=RenderSettings.ambientLight;oldAmbientMode=RenderSettings.ambientMode;oldFog=RenderSettings.fog;keptRenderSettings=true;
             RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight=Color.gray;RenderSettings.fog=false;
             // Referenced resource keeps the unlit shader in release builds.
@@ -67,22 +68,26 @@ namespace FireRescue
             accentMaterial=new Material(boardMaterial);accentMaterial.SetColor("_BaseColor",new Color(.25f,.88f,.91f));
             panel=new GameObject("Emberdeep eye level menu").transform;panel.SetParent(transform,false);
             menuBoard=Shape("Menu board",panel,Vector3.zero,new Vector3(.90f,.82f,.025f),boardMaterial);
+            BuildMenuGem();
             GetComponent<EmberdeepHandVisuals>().SetOcclusionBox(0,panel,Vector3.zero,BoardOcclusionHalf);
             // LoopSpec §13: the sign carries the name only (the old tagline was cut in the text pass).
-            signTitle=Text(panel,"E M B E R D E E P",new Vector3(0,.315f,-.027f),.038f,new Color(1,.73f,.38f));
+            signTitle=EmberdeepLocalizedText.Title(Text(panel,"E M B E R D E E P",new Vector3(0,.315f,-.027f),.038f,new Color(1,.73f,.38f)));
             mainPage=Page("Main menu");settingsPage=Page("Settings");quitPage=Page("Quit confirmation");
+            // A campaign saved on disk comes back once per launch (EmberdeepSave, LEVELDATA 2026-12-05): CONTINUE after a relaunch.
+            EmberdeepSession.RestoreSaved();
             bool hasProgress=EmberdeepSession.Run.Phase!=FirePhase.Ready;
             // Commands stay stable for tests and logs; the label is what the sign shows (CAPS, §13).
             // Before the first play, both ask about the tutorial once (EmberdeepCamp.Tutorial.cs PlayOrAsk).
-            if(hasProgress)Button(mainPage,"Continue",.17f,()=>PlayOrAsk(EnterFireground),"CONTINUE");
-            Button(mainPage,"New Game",hasProgress?.07f:.15f,()=>PlayOrAsk(NewGame),"NEW GAME");
+            if(hasProgress)Button(mainPage,"Continue",.214f,()=>PlayOrAsk(EnterFireground),"CONTINUE");
+            Button(mainPage,"New Game",hasProgress?.125f:.17f,PressNewGame,"NEW GAME");
             // LoopSpec §9: How to play replays the camp tutorial (EmberdeepCamp.Tutorial.cs).
-            Button(mainPage,"How to play",hasProgress?-.03f:.05f,StartTutorial,"HOW TO PLAY");
-            Button(mainPage,"Settings",hasProgress?-.13f:-.05f,()=>ShowPage(MenuPage.Settings),"SETTINGS");
-            Button(mainPage,"Quit",hasProgress?-.23f:-.15f,()=>ShowPage(MenuPage.QuitConfirmation),"QUIT");
+            Button(mainPage,"How to play",hasProgress?.036f:.07f,StartTutorial,"HOW TO PLAY");
+            Button(mainPage,"Settings",hasProgress?-.053f:-.03f,()=>ShowPage(MenuPage.Settings),"SETTINGS");
+            Button(mainPage,"Credits",hasProgress?-.142f:-.13f,()=>OpenCredits(false),"CREDITS");
+            Button(mainPage,"Quit",hasProgress?-.231f:-.23f,()=>ShowPage(MenuPage.QuitConfirmation),"QUIT");
             BuildSettingsPage(); // LoopSpec §10 options: EmberdeepCamp.Settings.cs
             Text(quitPage,"Quit Emberdeep?",new Vector3(0,.125f,-.035f),.03f,Color.white);
-            Text(quitPage,"Your progress won't be saved.",new Vector3(0,.06f,-.035f),.014f,new Color(.85f,.87f,.88f));
+            Text(quitPage,"Progress is saved between levels.",new Vector3(0,.06f,-.035f),.014f,new Color(.85f,.87f,.88f));
             Button(quitPage,"Cancel",-.055f,()=>ShowPage(MenuPage.Main),"CANCEL");
             Button(quitPage,"Yes, Quit",-.18f,ConfirmQuit,"QUIT");
             instruction=Text(panel,PointPrompt,new Vector3(0,-.315f,-.035f),.014f,new Color(.68f,.85f,.86f));
@@ -98,6 +103,10 @@ namespace FireRescue
                 Player.ViewCamera.fieldOfView=65;Player.ViewCamera.backgroundColor=new Color(.025f,.055f,.067f);
             }
             EmberdeepAudioSettings.Apply();
+            // Music (EmberdeepMusic): the menu track at camp, the festival through the night finale and its credits, a fade out
+            // on the way to the fire scene (no level music yet) or quitting.
+            Music=gameObject.AddComponent<EmberdeepMusic>();
+            Music.Want=()=>Transitioning || QuitRequested?null:nightCredits?EmberdeepMusic.FinaleTrack:EmberdeepMusic.MenuTrack;
             BuildCampSet();
             BuildTutorial(); // LoopSpec §9 camp tutorial + hand playground (EmberdeepCamp.Tutorial.cs, EmberdeepCampPlay)
             // Water first (headset test 3): a water hand aiming its open palm at the island gets no near-sign ray.
@@ -105,7 +114,8 @@ namespace FireRescue
             ImmersiveSky=gameObject.AddComponent<EmberdeepImmersiveSky>();ImmersiveSky.InitializeMenu(Player.ViewCamera,panel);
             // The sky window opens around the island as well as the sign.
             if(campSet)ImmersiveSky.SetEquipmentSubjects(campSet,null,null,null);
-            ShowPage(MenuPage.Main);Recenter();
+            BuildFinale(); // LoopSpec §9 night finale after the last level (EmberdeepCamp.Finale.cs)
+            if(EmberdeepSession.TakeVictoryCredits())BeginFinale();else ShowPage(MenuPage.Main);Recenter();
         }
         // The game is mixed reality with a miniature world, so the camp is a tabletop island
         // floating under the sign: meadow, tent, campfire and trees at diorama scale, with
@@ -152,10 +162,11 @@ namespace FireRescue
                 if(cap)cap.localRotation=Quaternion.Euler(0,side*90,0);
             }
             foreach(var r in campSet.GetComponentsInChildren<Renderer>(true))r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
-            // The diorama shader takes its key light from the scene's directional light.
+            // The diorama shader takes its key light from the scene's directional light. The camp shows the time of day of the
+            // level just played (LoopSpec §8.1, EmberdeepDaylight; morning before the first): sun, ambient, sky, grade.
             var lamp=new GameObject("Warm camp sun").AddComponent<Light>();lamp.transform.SetParent(campSet,false);
-            lamp.type=LightType.Directional;lamp.intensity=1.1f;lamp.color=new Color(1,.91f,.79f);lamp.shadows=LightShadows.None;
-            lamp.transform.localRotation=Quaternion.Euler(48,-35,0);
+            lamp.type=LightType.Directional;lamp.shadows=LightShadows.None;
+            var daylight=gameObject.AddComponent<EmberdeepDaylight>();daylight.Bind(lamp,true);daylight.Show(EmberdeepTimeOfDay.LastPlayedStage,true);
             campSet.gameObject.SetActive(false);
         }
         void Place(EmberdeepArtLibrary art,string id,Vector3 at,float yaw,float scale)
@@ -173,10 +184,19 @@ namespace FireRescue
             campSet.SetPositionAndRotation(new Vector3(menu.position.x,top,menu.position.z),Quaternion.LookRotation(forward.normalized,Vector3.up));
             campSet.gameObject.SetActive(true);
         }
+        // The NEW GAME button (owner's playtest 2026-12-05, T1): tutorials are once per campaign, so a new campaign brings
+        // the Plan lessons, the tower tip and the ghost-hand hints back (EmberdeepFirstHints.NewCampaign); CONTINUE keeps
+        // them done. At the press, before the first-play question: a camp tutorial started from it then keeps the moves it
+        // teaches done in the levels, as before.
+        public void PressNewGame()
+        {
+            if(Transitioning || QuitRequested)return;
+            EmberdeepFirstHints.NewCampaign();PlayOrAsk(NewGame);
+        }
         public void NewGame()
         {
             if(Transitioning)return;
-            EmberdeepSession.NewExpedition();EnterFireground();
+            EmberdeepSession.StartOver();EnterFireground(); // a new campaign: the saved one is deleted
         }
         public void EnterFireground()
         {
@@ -192,10 +212,18 @@ namespace FireRescue
             quitPage.gameObject.SetActive(page==MenuPage.QuitConfirmation);
             if(tutorialPage)tutorialPage.gameObject.SetActive(page==MenuPage.Tutorial);
             if(promptPage)promptPage.gameObject.SetActive(page==MenuPage.TutorialPrompt);
-            SetTutorialSign(page==MenuPage.Tutorial);
+            if(finalePage)finalePage.gameObject.SetActive(page==MenuPage.Finale);
+            // The finale folds the board to the tutorial's plank too: the spirit and the island stay in clear view.
+            bool plank=page==MenuPage.Tutorial || page==MenuPage.Finale;
+            SetTutorialSign(plank);
+            if(page==MenuPage.Credits && !creditsPage)BuildCredits();
+            if(creditsPage)creditsPage.gameObject.SetActive(page==MenuPage.Credits);
+            if(page==MenuPage.Credits)StartCurtainCall();
+            if(signTitle)signTitle.gameObject.SetActive(!plank && page!=MenuPage.Credits);
             // The tutorial page has no sentences (LoopSpec §9): the ray lines step aside.
-            if(instruction)instruction.gameObject.SetActive(page!=MenuPage.Tutorial);
-            if(menuHint)menuHint.gameObject.SetActive(page!=MenuPage.Tutorial);
+            if(instruction)instruction.gameObject.SetActive(!plank && page!=MenuPage.Credits);
+            if(menuHint)menuHint.gameObject.SetActive(!plank && page!=MenuPage.Credits);
+            SyncNight(page); // leaving the finale's credits brings the day back (EmberdeepCamp.Finale.cs)
         }
         public void Recenter()
         {
@@ -207,7 +235,7 @@ namespace FireRescue
         public void ConfirmQuit()
         {
             if(ActivePage!=MenuPage.QuitConfirmation || QuitRequested)return;
-            QuitRequested=true;menuInput?.ResetInput();ClearHover();Application.Quit();
+            QuitRequested=true;menuInput?.ResetInput();ClearHover();EmberdeepSession.Quit();
         }
         void LateUpdate()
         {
@@ -237,6 +265,9 @@ namespace FireRescue
             if(Player.IsXR)PokeSliders(Time.unscaledDeltaTime);
             TickSettingsSliders();
             TickTutorialMenu();
+            TickMenuGem();
+            TickFinale(Time.unscaledDeltaTime);
+            if(ActivePage==MenuPage.Credits)TickCredits(Time.unscaledDeltaTime);
         }
         // A fingertip on a slider's track drags it too (EmberdeepHandRayMenu.Poke). The sign hangs ~1 m out, so this only
         // matters for a player who walks up to it.
@@ -311,6 +342,32 @@ namespace FireRescue
         void OriginChanged(XRInputSubsystem _)=>Recenter();
         Transform Page(string name)
         {var go=new GameObject(name);go.transform.SetParent(panel,false);return go.transform;}
+        // The menu board's gem (owner's playtest 2026-12-05): the hand's own gem (the art kit's crystal, EmberdeepManaCrystal)
+        // set in the board's orb socket instead of the painted water (EmberdeepForestUi orbGem hides it), full and gently
+        // pulsing, its stone and brass setting only (no leather patch). It faces the seated eye: the board hangs
+        // PanelDistance ahead at eye height and the orb sits on its top rail. The "Forest orb" anchor stays (the finale
+        // glows it). Other boards keep the painted orb.
+        public const float MenuGemFill=.95f,MenuGemLift=.012f,MenuGemPulseHz=.35f; // the stone's length / the socket's water disc
+        const float GemStoneLength=.058f; // the art kit's crystal stone, measured 2026-12-05
+        public EmberdeepManaCrystal MenuGem {get;private set;}
+        void BuildMenuGem()
+        {
+            var skin=menuBoard?menuBoard.GetComponent<EmberdeepForestUi>():null;
+            var orb=skin && skin.Frame?skin.Frame.Find("Forest orb"):null;if(!orb)return;
+            MenuGem=new GameObject("Menu board gem").AddComponent<EmberdeepManaCrystal>();
+            var disc=skin.OrbDiscOffset(out float radius); // centred on the socket's water disc, the stone as long as it is wide
+            var t=MenuGem.transform;t.SetParent(orb,false);t.localScale=Vector3.one*(2*radius*MenuGemFill/GemStoneLength);
+            var toEye=new Vector3(0,-panel.InverseTransformPoint(orb.position).y,-EmberdeepMenuPose.PanelDistance).normalized;
+            t.localRotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(Vector3.up,toEye).normalized,toEye); // face up = to the eye, long axis up the board
+            t.localPosition=disc+toEye*MenuGemLift;
+            foreach(var r in MenuGem.GetComponentsInChildren<Renderer>(true))if(r.name.StartsWith("Plate"))r.enabled=false;
+            MenuGem.SetState(1,0,false,0);
+        }
+        void TickMenuGem()
+        {
+            if(!MenuGem || !MenuBoardShown)return;
+            MenuGem.SetState(1,0,false,.12f+.12f*Mathf.Sin(Time.unscaledTime*MenuGemPulseHz*2*Mathf.PI));
+        }
         // The ray prompt under the buttons (sentence case, LoopSpec §13): no hand seen / pointing / on a button.
         public const string HandPrompt="Hold up an open hand",PointPrompt="Point at a button and pinch",PinchPrompt="Pinch to select";
         TextMesh Button(Transform parent,string name,float y,System.Action action,string label=null)
@@ -328,7 +385,7 @@ namespace FireRescue
         {
             var go=GameObject.CreatePrimitive(type);go.name=name;go.transform.SetParent(parent,false);
             go.transform.localPosition=at;go.transform.localScale=size;go.GetComponent<Renderer>().sharedMaterial=material;
-            if(name=="Menu board" || name=="Tutorial board")EmberdeepForestUi.Apply(go);
+            if(name=="Menu board" || name=="Tutorial board")EmberdeepForestUi.Apply(go,false,name=="Menu board"); // the menu board's orb holds the real gem
             var collider=go.GetComponent<Collider>();collider.enabled=false;Destroy(collider);return go;
         }
         TextMesh Text(Transform parent,string value,Vector3 at,float size,Color color)
@@ -346,8 +403,10 @@ namespace FireRescue
             foreach(var origin in origins)origin.trackingOriginUpdated-=OriginChanged;
             if(ovrDisplay!=null)ovrDisplay.RecenteredPose-=Recenter;
             ReleaseSettings();ReleaseTutorial();
+            if(linen)Destroy(linen);
             if(boardMaterial)Destroy(boardMaterial);if(buttonMaterial)Destroy(buttonMaterial);if(accentMaterial)Destroy(accentMaterial);
-            RenderSettings.ambientLight=oldAmbient;RenderSettings.ambientMode=oldAmbientMode;RenderSettings.fog=oldFog;
+            // Only what Start changed: a camp loaded in the background and unloaded unstarted leaves the lighting alone.
+            if(keptRenderSettings){RenderSettings.ambientLight=oldAmbient;RenderSettings.ambientMode=oldAmbientMode;RenderSettings.fog=oldFog;}
         }
     }
 }

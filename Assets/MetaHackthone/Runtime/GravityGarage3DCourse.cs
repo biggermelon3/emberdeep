@@ -127,7 +127,7 @@ namespace PhysicalAssembly
             CourseArchVisuals.Place(transform,title=="START",sample.Position,Quaternion.LookRotation(sample.Tangent,sample.Normal),Level.DeckWidth*WorldScale);
         }
         public void ResetCourse(){WallBroken=false;if(Wall)Wall.SetActive(true);foreach(var burst in GetComponents<SandboxDrillBurst>())Destroy(burst);}
-        public bool TryDrill(Vector3 previous,Vector3 tip,float radius)
+        public bool TryDrill(Vector3 previous,Vector3 tip,float radius,AssemblyPart drill=null)
         {
             if(WallBroken)return false;
             if(Markers) {
@@ -146,7 +146,9 @@ namespace PhysicalAssembly
                     if(!hit)continue;
                     var point=collider.ClosestPoint(tip);
                     WallBroken=true;Wall.SetActive(false);
-                    if(Application.isPlaying)gameObject.AddComponent<SandboxDrillBurst>().Begin(point,WorldScale);
+                    var feedback=SandboxPresentation.For(drill);
+                    if(feedback)feedback.DrillContact(drill,point,(previous-tip).normalized);
+                    else if(Application.isPlaying)gameObject.AddComponent<SandboxDrillBurst>().Begin(point,WorldScale);
                     return true;
                 }
                 return false;
@@ -154,7 +156,9 @@ namespace PhysicalAssembly
             if(dx>=0||a.x<plane||b.x>plane)return false;
             var p=Vector3.Lerp(a,b,(plane-a.x)/dx);var offset=p-WeakPoint;offset.x=0;
             if(Mathf.Abs(offset.y)+radius/WorldScale>Level.WeakPointRadius || Mathf.Abs(offset.z)+radius/WorldScale>Level.WeakPointHalfWidth)return false;
-            WallBroken=true;Wall.SetActive(false);gameObject.AddComponent<SandboxDrillBurst>().Begin(transform.TransformPoint(p),WorldScale);return true;
+            WallBroken=true;Wall.SetActive(false);var presentation=SandboxPresentation.For(drill);
+            if(presentation)presentation.DrillContact(drill,transform.TransformPoint(p),(previous-tip).normalized);
+            else gameObject.AddComponent<SandboxDrillBurst>().Begin(transform.TransformPoint(p),WorldScale);return true;
         }
         public Pose ReleasePose(AssemblyPart[] parts,AssemblyPart core,float transfer)
         {

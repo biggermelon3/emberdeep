@@ -12,7 +12,7 @@ namespace PhysicalAssembly
         public GravityGarage25DRun Run25D { get; private set; }
         public GravityGarage3DCourse Course3D { get; private set; }
         public GravityGarage3DRun Run3D { get; private set; }
-        public float GarageWorldScale => Settings.Level3D && Course3D ? Course3D.WorldScale : Course25D?Course25D.WorldScale:GarageCourse.WorldScale;
+        public float GarageWorldScale => FactoryLevel ? FactoryLevel.WorldCourseScale : Settings.Level3D && Course3D ? Course3D.WorldScale : Course25D?Course25D.WorldScale:GarageCourse.WorldScale;
         public GravityGarageCourse GarageCourse { get; private set; }
         public GravityGarageResult GarageResult { get; private set; }
         public GravityGaragePreset GaragePreset { get; private set; }
@@ -50,6 +50,7 @@ namespace PhysicalAssembly
         public void RebuildGarageCourse()
         {
             if(!Settings.UseGravityGarage || !Core) return;
+            if(FactoryLevel) { BindFactoryCourse(); return; }
             var authored=Workshop.Layout.GetComponent<AuthoredSandboxLayout>();
             if(authored) {
                 bool second=Settings.Level3D;
@@ -70,7 +71,8 @@ namespace PhysicalAssembly
             if(Settings.Level3D) { Rebuild3D(); return; }
             if(Settings.Level25D) { Rebuild25D(); return; }
             if(!GarageCourse) GarageCourse=Course.gameObject.AddComponent<GravityGarageCourse>();
-            GarageCourse.Rebuild(Course,Settings.Garage,GravityGarageDesign.UnitScale*Core.GeometryScale*TransferScale);
+            // Course dimensions are independent of the level-specific vehicle size.
+            GarageCourse.Rebuild(Course,Settings.Garage,GravityGarageDesign.UnitScale*Presentation.TestScale);
             RefreshCampaignCard();
             Presentation.SetBuilding(IsBuilding);
             SpawnPreview.Refresh();
@@ -128,6 +130,7 @@ namespace PhysicalAssembly
         }
         void BeginGarageRun()
         {
+            if(FactoryLevel) return;
             if(Settings.Level3D) { if(!Run3D)Run3D=simulationRoot.AddComponent<GravityGarage3DRun>();Run3D.Bind(Course3D,SimulationWorld.Parts.Values.ToArray(),SimulationCore);Run3D.StartRun();return; }
             if(Settings.Level25D) { if(!Run25D)Run25D=simulationRoot.AddComponent<GravityGarage25DRun>();Run25D.Bind(Course25D,SimulationWorld.Parts.Values.ToArray(),SimulationCore);Run25D.StartRun();return; }
             GarageResult=new GravityGarageResult{Configuration=GaragePreset.ToString()+(GaragePlanar?" / planar":" / 3D"),WorldScale=GarageCourse.WorldScale,DesignJson=JsonUtility.ToJson(Settings.Garage)};
@@ -148,6 +151,7 @@ namespace PhysicalAssembly
         }
         void UpdateGarageRun()
         {
+            if(FactoryLevel) { UpdateFactoryRun(); return; }
             if(Settings.Level3D) {
                 if(Run3D && Run3D.Finished){Resolve(Run3D.Success);if(!VictoryInProgress) Workshop.Session.Notify(Run3D.Feedback);}
                 else if(Run3D && Run3D.Running && Workshop.Session.Status!=Run3D.Feedback)Workshop.Session.Notify(Run3D.Feedback);
@@ -185,7 +189,7 @@ namespace PhysicalAssembly
         {
             if(Course3D){Course3D.gameObject.SetActive(false);Destroy(Course3D.gameObject);}
             foreach(Transform child in Course.SandboxFrame)if(child!=Course.StartPoint && (!Course.FinishArea||child!=Course.FinishArea.transform) && (!Course.PlayArea||child!=Course.PlayArea.transform))child.gameObject.SetActive(false);
-            float scale=GravityGarage25DCourse.UnitScale*Core.GeometryScale*TransferScale/Course.SandboxFrame.lossyScale.x;
+            float scale=GravityGarage25DCourse.UnitScale*Presentation.TestScale/Course.SandboxFrame.lossyScale.x;
             var root=new GameObject("Waterfall Valley");root.transform.SetParent(Course.SandboxFrame,false);root.transform.localPosition=new Vector3(0,.25f,.65f+(Settings.Level3D.Radius+Settings.Level3D.DeckWidth*.5f)*scale);
             Course3D=root.AddComponent<GravityGarage3DCourse>();Course3D.Build(Settings.Level3D,scale);
             var start=Course3D.Sample(2);Course.StartPoint.SetPositionAndRotation(start.Position,Quaternion.LookRotation(start.Tangent,start.Normal));
@@ -197,7 +201,7 @@ namespace PhysicalAssembly
             if(Course25D){Course25D.gameObject.SetActive(false);Destroy(Course25D.gameObject);}
             foreach(Transform child in Course.SandboxFrame)if(child!=Course.StartPoint && (!Course.FinishArea||child!=Course.FinishArea.transform) && (!Course.PlayArea||child!=Course.PlayArea.transform))child.gameObject.SetActive(false);
             var root=new GameObject("Gravity Garage 2.5D");root.transform.SetParent(Course.SandboxFrame,false);root.transform.localPosition=new Vector3(0,.25f,.65f);
-            Course25D=root.AddComponent<GravityGarage25DCourse>();Course25D.Build(Settings.Level25D.parameters,GravityGarage25DCourse.UnitScale*Core.GeometryScale*TransferScale/Course.SandboxFrame.lossyScale.x,Settings.SandboxDrillCourse);
+            Course25D=root.AddComponent<GravityGarage25DCourse>();Course25D.Build(Settings.Level25D.parameters,GravityGarage25DCourse.UnitScale*Presentation.TestScale/Course.SandboxFrame.lossyScale.x,Settings.SandboxDrillCourse);
             if(Presentation.Interface){Presentation.Interface.CourseTitle=Settings.DesignerBuilder?"Gravity Garage":Settings.Level25D.name;Presentation.Interface.CoursePreview=Settings.Level25D.thumbnail;Presentation.Interface.RefreshCourseCard();}
             Course.StartPoint.position=Course25D.Point(2.15f,Course25D.Parameters.Upper(2.15f),-1.55f);Course.StartPoint.rotation=Course25D.Heading(2.15f);
             RefreshCampaignCard();

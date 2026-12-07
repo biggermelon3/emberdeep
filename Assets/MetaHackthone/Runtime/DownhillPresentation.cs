@@ -18,7 +18,7 @@ namespace PhysicalAssembly
         DownhillSettings settings;
         BuildingSceneLayout layout;
         Vector3 buildPosition;
-        public float TestScale => DownhillSettings.VehicleScale*settings.PresentationScale;
+        public float TestScale => DownhillSettings.VehicleScale*settings.PresentationScale*(GetComponent<SandboxLevelLayout>() is SandboxLevelLayout groups?groups.SandboxScale:1f);
         public float BuildScale => 1f;
         public Vector3 BuildPosition => buildPosition;
         public Vector3 TestPosition => buildPosition+Vector3.back*settings.WorkbenchApproach;
@@ -69,7 +69,7 @@ namespace PhysicalAssembly
             if(!capturedLayout)
             {
                 authoredSandboxPosition=course.SandboxFrame.localPosition;
-                rotationWheelOffset=transform.InverseTransformPoint(course.RotationWheel.transform.position)-transform.InverseTransformPoint(AssemblyAnchor.position);
+                rotationWheelOffset=course.WorkbenchFrame.InverseTransformPoint(course.RotationWheel.transform.position)-course.WorkbenchFrame.InverseTransformPoint(AssemblyAnchor.position);
                 capturedLayout=true;
             }
             if(!Interface) Interface=GetComponent<SandboxInterface>();
@@ -119,8 +119,18 @@ namespace PhysicalAssembly
             }
             var forward=Vector3.ProjectOnPlane(core.MainBody.Rigidbody.rotation*Vector3.forward,up);
             if(forward.sqrMagnitude<.000001f) return;
-            padPivot.position+=Vector3.ProjectOnPlane(core.MainBody.Rigidbody.position+course.WorkbenchFrame.TransformVector(padFollowOffset)-padPivot.position,up);
-            padPivot.rotation=Quaternion.LookRotation(forward,up)*padHeadingOffset;
+            var corePosition=core.World?core.World.RestingCorePosition(core):core.MainBody.Rigidbody.position;
+            // The pad keeps its authored place relative to the core as the core turns: it is carried around the
+            // core, not spun about its own middle. A pad that was not authored exactly under the core would
+            // otherwise swing out from under it, and take the steering rim with it.
+            var heading=Quaternion.LookRotation(forward,up);
+            var carried=heading*Quaternion.Inverse(course.WorkbenchFrame.rotation)*course.WorkbenchFrame.TransformVector(padFollowOffset);
+            padPivot.position+=Vector3.ProjectOnPlane(corePosition+carried-padPivot.position,up);
+            padPivot.rotation=heading*padHeadingOffset;
+            // The steering rim is always centred under the core, wherever the layout put the pad: a layout decides
+            // the rim's height only. (Level 1's pad has been saved several centimetres off its core more than once.)
+            var wheel=course.RotationWheel;
+            if(wheel && wheel.transform.IsChildOf(padPivot)) wheel.transform.position+=Vector3.ProjectOnPlane(corePosition-wheel.transform.position,up);
         }
         public void ConfigureCircularBuildPad()
         {
@@ -159,9 +169,9 @@ namespace PhysicalAssembly
             AssemblyAnchor.SetPositionAndRotation(pose.position,pose.rotation);
             buildPosition=course.SandboxFrame.localPosition;
             PaletteAnchor.SetPositionAndRotation(AssemblyAnchor.position,course.WorkbenchFrame.rotation);
-            var wheel=transform.InverseTransformPoint(AssemblyAnchor.position)+rotationWheelOffset;
+            var wheel=course.WorkbenchFrame.InverseTransformPoint(AssemblyAnchor.position)+rotationWheelOffset;
             if(!padPivot || !course.RotationWheel.transform.IsChildOf(padPivot))
-                course.RotationWheel.transform.position=transform.TransformPoint(wheel);
+                course.RotationWheel.transform.position=course.WorkbenchFrame.TransformPoint(wheel);
             PlaceStartButton(settings);
             if(Interface) Interface.Place(AssemblyAnchor.position,course.WorkbenchFrame.rotation);
             SetBuilding(true); SetCountdown(""); Physics.SyncTransforms();
@@ -187,6 +197,7 @@ namespace PhysicalAssembly
         }
         public void SetBuilding(bool building)
         {
+            if(course.BuildArea && course.BuildArea.TryGetComponent<SandboxBuildVolume>(out var boundary)) boundary.SetVisible(building);
             WorkbenchVisuals.gameObject.SetActive(building);
             BuildControls.gameObject.SetActive(building); TestControls.gameObject.SetActive(!building);
             if(settings.DesignerBuilder) foreach(var label in course.SandboxFrame.GetComponentsInChildren<TextMesh>(true)) label.GetComponent<Renderer>().enabled=!building;

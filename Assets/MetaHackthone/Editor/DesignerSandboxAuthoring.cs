@@ -9,7 +9,6 @@ namespace PhysicalAssembly.Editor
 {
     public static class DesignerSandboxAuthoring
     {
-        [MenuItem("MetaHackthone/Downhill/Upgrade designer drag builder")]
         public static void Upgrade()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new System.InvalidOperationException("Stop Play mode before authoring.");

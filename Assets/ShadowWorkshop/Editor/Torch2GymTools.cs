@@ -19,8 +19,10 @@ namespace ShadowWorkshopIntegration.Editor
         public const string Scene="Assets/ShadowWorkshop/Scenes/ShadowGym.unity";
         public const string LevelFolder="Assets/ShadowWorkshop/Resources/ShadowArt/Torch2",ShadowFolder="Assets/ShadowWorkshop/Art/Torch2Gym";
         internal const string PlayKey="Torch2Gym.Play",ReturnKey="Torch2Gym.Return";
+        // Set by a game that can start at a gym level on a headset (Shape of Memory, through Build and Run). The gym's
+        // inspector shows Run on headset while it is set.
+        public static Action<Torch2Gym> RunOnHeadset;
 
-        [MenuItem("MetaHackthone/Shadow Workshop/Gym/Open gym")]
         public static void Open()
         {
             if(EditorApplication.isPlaying||!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())return;
@@ -54,10 +56,10 @@ namespace ShadowWorkshopIntegration.Editor
             var block=new MaterialPropertyBlock();block.SetColor("_BaseColor",color);renderer.SetPropertyBlock(block);
         }
 
-        [MenuItem("MetaHackthone/Shadow Workshop/Gym/Mark selection as visual only")] static void MarkVisual()=>Mark(ShadowPiece.Role.VisualOnly);
-        [MenuItem("MetaHackthone/Shadow Workshop/Gym/Mark selection as picture")] static void MarkPicture()=>Mark(ShadowPiece.Role.Picture);
-        [MenuItem("GameObject/Shadow Gym/Visual only (casts no shadow)",false,40)] static void ContextVisual()=>Mark(ShadowPiece.Role.VisualOnly);
-        [MenuItem("GameObject/Shadow Gym/Picture (casts the shadow)",false,41)] static void ContextPicture()=>Mark(ShadowPiece.Role.Picture);
+        static void MarkVisual()=>Mark(ShadowPiece.Role.VisualOnly);
+        static void MarkPicture()=>Mark(ShadowPiece.Role.Picture);
+        static void ContextVisual()=>Mark(ShadowPiece.Role.VisualOnly);
+        static void ContextPicture()=>Mark(ShadowPiece.Role.Picture);
         public static void Mark(ShadowPiece.Role role)
         {
             foreach(var go in Selection.gameObjects)
@@ -66,12 +68,12 @@ namespace ShadowWorkshopIntegration.Editor
                 Undo.RecordObject(tag,"Mark shadow piece");tag.role=role;
             }
         }
-        [MenuItem("Assets/Open in Shadow Gym")] static void OpenAsset()
+        static void OpenAsset()
         {
             var level=Selection.activeObject as Torch2Level;if(!level)return;
             Open();var gym=Object.FindFirstObjectByType<Torch2Gym>();if(gym)Load(gym,level);
         }
-        [MenuItem("Assets/Open in Shadow Gym",true)] static bool CanOpenAsset()=>Selection.activeObject is Torch2Level;
+        static bool CanOpenAsset()=>Selection.activeObject is Torch2Level;
 
         // The scene view looks out of the lamp at the pile: the silhouette you see is the shadow.
         public static void LookFromLamp(Torch2Gym gym,int k)
@@ -151,11 +153,17 @@ namespace ShadowWorkshopIntegration.Editor
                 p.Render(Quaternion.identity,Torch2Projection.Home);p.Evaluate();
                 for(int j=0;j<p.walls.Length;j++)if(!p.scores[j].visible)result.errors.Add($"At the answer the {WallName(p.walls[j])} wall shows no shadow inside its light; move pieces into the beam.");
                 if(!result.Ok)return Finish(gym,result);
-                var far=Sample(p,level,samples,out _);float top=far.Count>0?far.Max():0;
-                if(gym.autoThreshold){Undo.RecordObject(gym,"Check level");gym.iouMin=Mathf.Clamp(Mathf.Ceil(Mathf.Max(.62f,top+.05f)*100)/100,.62f,.95f);}
+                foreach(var line in Cropped(p))result.warnings.Add(line);
+                var far=Sample(p,level,samples,out _);float top=far.Count>0?far.Max(f=>f.iou):0;
+                var lookalike=Lookalike(p,level,far);float lookalikeAngle=p.AngleToAnswer(lookalike.pose);
+                if(gym.autoThreshold){Undo.RecordObject(gym,"Check level");gym.iouMin=Threshold(top,lookalike.iou);}
                 level.iouMin=gym.iouMin;p=new Torch2Projection(level);Sample(p,level,samples,out int passes);
-                result.facts.Add($"Match threshold IoU {gym.iouMin:0.00}{(gym.autoThreshold?" (auto)":"")}; the closest of {far.Count} random orientations reached {top:0.00}.");
-                if(passes>0)result.warnings.Add($"{passes} of {far.Count} random orientations also pass: the picture has a second answer (often its mirror image). Fine if it reads the same, otherwise break the symmetry.");
+                result.facts.Add($"Match threshold IoU {gym.iouMin:0.00}{(gym.autoThreshold?" (auto)":"")}; the closest of {far.Count} random orientations reached {top:0.00}"+
+                    (lookalike.iou>0?$", the closest lookalike {lookalike.iou:0.00} ({lookalikeAngle:0} degrees from the answer).":".")+
+                    (p.Answers.Length>1?$" Also counted: the picture {Flips(level.flips)} ({p.Answers.Length-1} more answer{(p.Answers.Length>2?"s":"")}).":""));
+                if(passes>0)result.warnings.Add($"{passes} of {far.Count} random orientations also pass: the picture has a second answer (often its mirror image{(p.Answers.Length>1?", here one the accepted flips do not cover":"")}). Fine if it reads the same, otherwise break the symmetry.");
+                else if(lookalike.iou>=gym.iouMin)result.warnings.Add($"The pile turned {lookalikeAngle:0} degrees from the answer matches at IoU {lookalike.iou:0.00}, so the level solves there too"+
+                    (gym.autoThreshold?" (the threshold is at its 0.95 limit). Fine if it reads the same, otherwise break the symmetry.":$". Tick Auto Threshold, or raise it to {Threshold(top,lookalike.iou):0.00}."));
                 var axes=new List<(string,Vector3)>{("up",Vector3.up),("right",Vector3.right),("forward",Vector3.forward)};
                 foreach(int k in p.walls)axes.Add(($"{WallName(k)} lamp's line of sight (tilts the picture)",(Torch2Projection.Home-Torch2Projection.Lamps[k]).normalized));
                 var spans=new List<string>();int tight=99;
@@ -172,7 +180,7 @@ namespace ShadowWorkshopIntegration.Editor
                 }
                 else
                 {
-                    p.Render(gym.start,Torch2Projection.Home);p.Evaluate();float angle=Quaternion.Angle(gym.start,Quaternion.identity);
+                    p.Render(gym.start,Torch2Projection.Home);p.Evaluate();float angle=p.AngleToAnswer(gym.start);
                     if(p.Score.Ready)result.errors.Add("The start already solves the level.");
                     else if(p.Score.warmth>.5f||angle<45)result.warnings.Add($"The start is close to the answer ({angle:0} degrees, warmth {p.Score.warmth*100:0}%).");
                     else result.facts.Add($"Start: {angle:0} degrees from the answer, warmth {p.Score.warmth*100:0}%.");
@@ -185,30 +193,90 @@ namespace ShadowWorkshopIntegration.Editor
         }
         static Result Finish(Torch2Gym gym,Result result){Undo.RecordObject(gym,"Check level");gym.report=result.ToString();EditorUtility.SetDirty(gym);return result;}
         // Weakest wall's IoU among walls that meet cover and spill (0 if one does not) for random orientations at least
-        // 30 degrees from the answer; passes counts the ones that pass outright.
-        static List<float> Sample(Torch2Projection p,Torch2Level level,int samples,out int passes)
+        // 30 degrees from the answer, with each orientation; passes counts the ones that pass outright.
+        static List<(float iou,Quaternion pose)> Sample(Torch2Projection p,Torch2Level level,int samples,out int passes)
         {
-            var far=new List<float>();var random=new System.Random(1);passes=0;
+            var far=new List<(float,Quaternion)>();var random=new System.Random(1);passes=0;
             for(int n=0;n<samples;n++)
             {
                 if(n%50==0&&EditorUtility.DisplayCancelableProgressBar("Check level","Trying random orientations",n/(float)samples))throw new OperationCanceledException();
-                var q=RandomRotation(random);if(Quaternion.Angle(q,Quaternion.identity)<30)continue;
-                p.Render(q,Torch2Projection.Home);p.Evaluate();if(p.Score.Ready)passes++;
-                float weakest=1;foreach(var s in p.scores)weakest=Mathf.Min(weakest,s.visible&&s.cover>=level.coverMin&&s.spill<=level.spillMax?s.iou:0);far.Add(weakest);
+                var q=RandomRotation(random);if(p.AngleToAnswer(q)<30)continue;
+                p.Render(q,Torch2Projection.Home);p.Evaluate();if(p.Score.Ready)passes++;far.Add((Weakest(p,level),q));
             }
             return far;
+        }
+        static float Weakest(Torch2Projection p,Torch2Level level)
+        {
+            float weakest=1;foreach(var s in p.scores)weakest=Mathf.Min(weakest,s.visible&&s.cover>=level.coverMin&&s.spill<=level.spillMax?s.iou:0);return weakest;
+        }
+        // The auto threshold: over the closest random orientation by 0.05 and over the closest lookalike by 0.03, up to the
+        // next hundredth (less a hair, so float error cannot push 0.85 to 0.86).
+        public static float Threshold(float randomTop,float lookalike)=>Mathf.Clamp(Mathf.Ceil(Mathf.Max(.62f,randomTop+.05f,lookalike+.03f)*100-.001f)/100,.62f,.95f);
+        public const int LookalikeSeeds=10;
+        // Random orientations rarely land on a lookalike's best pose (often the pile turned round, its mirror image), and a
+        // player can turn the orb onto it. So the best far ones climb to their local best match, staying past
+        // lookalikeAngle. Returns the best, weakest wall's IoU (0 if none).
+        static (float iou,Quaternion pose) Lookalike(Torch2Projection p,Torch2Level level,List<(float iou,Quaternion pose)> far)
+        {
+            var seeds=far.Where(f=>p.AngleToAnswer(f.pose)>=level.lookalikeAngle).OrderByDescending(f=>f.iou).Take(LookalikeSeeds).ToList();
+            (float iou,Quaternion pose) best=(0,Quaternion.identity);
+            for(int k=0;k<seeds.Count;k++)
+            {
+                if(EditorUtility.DisplayCancelableProgressBar("Check level","Looking for lookalike poses",k/(float)seeds.Count))throw new OperationCanceledException();
+                var found=Climb(p,level,seeds[k].pose);if(found.iou>best.iou)best=found;
+            }
+            return best;
+        }
+        // From seed, turns the orb about the room's axes in shrinking steps while the match improves, never nearer an answer
+        // (the solution or an accepted flip) than lookalikeAngle. A climb that ends against that limit was heading for the answer itself: iou 0.
+        public static (float iou,Quaternion pose) Climb(Torch2Projection p,Torch2Level level,Quaternion seed)
+        {
+            float limit=level.lookalikeAngle;var axes=new[]{Vector3.right,Vector3.up,Vector3.forward};
+            // Failing cover or spill still climbs, a step below any pass.
+            float Match(Quaternion q){p.Render(q,Torch2Projection.Home);p.Evaluate();float w=1;foreach(var s in p.scores)w=Mathf.Min(w,s.visible&&s.cover>=level.coverMin&&s.spill<=level.spillMax?s.iou:s.iou-.3f);return w;}
+            var pose=seed;float value=Match(pose);
+            foreach(float step in new[]{8f,4f,2f,1f,.5f})
+                for(int round=0;round<40;round++)
+                {
+                    bool better=false;
+                    foreach(var axis in axes)for(int sign=-1;sign<=1;sign+=2)
+                    {
+                        var next=Quaternion.AngleAxis(sign*step,axis)*pose;if(p.AngleToAnswer(next)<limit)continue;
+                        float m=Match(next);if(m>value+1e-4f){value=m;pose=next;better=true;}
+                    }
+                    if(!better)break;
+                }
+            if(p.AngleToAnswer(pose)<limit+2)return (0,pose);
+            p.Render(pose,Torch2Projection.Home);p.Evaluate();return (Weakest(p,level),pose);
+        }
+        // At the answer (rendered on p): walls whose shadow is partly outside the lamp's light or runs off the wall.
+        static IEnumerable<string> Cropped(Torch2Projection p)
+        {
+            const int W=Torch2Projection.Width,H=Torch2Projection.Height;
+            for(int j=0;j<p.walls.Length;j++)
+            {
+                int cast=0,seen=0,edge=0;var shadow=p.shadow[j];
+                for(int i=0;i<shadow.Length;i++)
+                {
+                    if(!shadow[i])continue;cast++;if(p.visible[j][i])seen++;
+                    int x=i%W,y=i/W;if(x==0||y==0||x==W-1||y==H-1)edge++;
+                }
+                float dark=1-seen/(float)Mathf.Max(1,cast);
+                if(dark>.03f||edge>0)yield return $"At the answer {dark*100:0}% of the {WallName(p.walls[j])} wall's shadow is outside its light{(edge>0?" and it runs off the wall":"")}, so the picture is cut there. Move the pieces nearer the hub (Recenter) or further from the lamp.";
+            }
         }
         // The closeness cue on this level (Torch2Cue): how many random poses reach each tier (lookalikes past lookalikeAngle
         // stop at 1), from how far a typical turn reaches it (median over random axes), how far the release snap reaches,
         // and whether the slides can blur and the layers stay in step.
         static void Cue(Torch2Gym gym,Torch2Projection p,Result result)
         {
-            var tiers=gym.tiers;var random=new System.Random(3);const int samples=600;var reach=new int[4];int lookalikes=0;
+            var tiers=gym.tiers;var random=new System.Random(3);const int samples=600;var reach=new int[4];var heard=new int[4];int lookalikes=0;
             if(!(tiers.x<tiers.y&&tiers.y<tiers.z&&tiers.z<1))result.warnings.Add($"Tiers must rise below 1 (now {tiers.x:0.00} / {tiers.y:0.00} / {tiers.z:0.00}).");
             for(int n=0;n<samples;n++)
             {
-                var q=RandomRotation(random);p.Render(q,Torch2Projection.Home);p.Evaluate();bool far=Quaternion.Angle(q,Quaternion.identity)>gym.lookalikeAngle;
+                var q=RandomRotation(random);p.Render(q,Torch2Projection.Home);p.Evaluate();float angle=p.AngleToAnswer(q);bool far=angle>gym.lookalikeAngle;
                 int tier=Torch2Tier.Target(p.Score.warmth,p.Score.Ready,far,tiers,0);for(int k=1;k<=3;k++)if(tier>=k)reach[k]++;
+                int music=Torch2Tier.Target(angle>gym.cueAngle?0:p.Score.warmth,p.Score.Ready,far,tiers,0);for(int k=1;k<=3;k++)if(music>=k)heard[k]++;
                 if(far&&Torch2Tier.Target(p.Score.warmth,p.Score.Ready,false,tiers,0)>=2)lookalikes++;
             }
             var angles=new[]{5,10,15,20,25,30,40,50,60};var median=new float[angles.Length];var w=new float[24];
@@ -220,8 +288,9 @@ namespace ShadowWorkshopIntegration.Editor
             // Widest angle with every smaller one at or above t (0 if even 5 degrees is not).
             int From(float t,float limit=180){int found=0;for(int a=0;a<angles.Length&&angles[a]<=limit&&median[a]>=t;a++)found=angles[a];return found;}
             string Pct(int k)=>(100f*reach[k]/samples).ToString(reach[k]*100<samples*10?"0.0":"0")+"%";
+            string Heard(int k)=>(100f*heard[k]/samples).ToString(heard[k]*100<samples*10?"0.0":"0")+"%";
             int[] from={0,From(tiers.x),From(tiers.y),From(tiers.z)};int snap=From(gym.snapWarmth,gym.snapAngle);
-            result.facts.Add($"Cue tiers at warmth {tiers.x:0.00} / {tiers.y:0.00} / {tiers.z:0.00}: random poses reach them {Pct(1)} / {Pct(2)} / {Pct(3)} ({lookalikes} lookalikes over {gym.lookalikeAngle:0} degrees held at tier 1); a typical turn reaches them from about {from[1]} / {from[2]} / {from[3]} degrees. Let go and it snaps from about {snap} degrees (warmth {gym.snapWarmth:0.00} within {gym.snapAngle:0}).");
+            result.facts.Add($"Cue tiers at warmth {tiers.x:0.00} / {tiers.y:0.00} / {tiers.z:0.00}: random poses reach them {Pct(1)} / {Pct(2)} / {Pct(3)} ({lookalikes} lookalikes over {gym.lookalikeAngle:0} degrees held at tier 1); a typical turn reaches them from about {from[1]} / {from[2]} / {from[3]} degrees. Let go and it snaps from about {snap} degrees (warmth {gym.snapWarmth:0.00} within {gym.snapAngle:0}); Shape of Memory also snaps it out of the hand within {gym.heldSnapAngle:0}. The music warms only within {gym.cueAngle:0} degrees of an answer: random poses make it heard at tiers 1-3 {Heard(1)} / {Heard(2)} / {Heard(3)}.");
             if(reach[1]*100>samples*35)result.warnings.Add($"Tier 1 comes too easily: {Pct(1)} of random poses reach it. Raise the first tier.");
             if(from[3]<10)result.warnings.Add($"Tier 3 (hot) only shows within {from[3]} degrees, about where the level already passes. Lower the third tier.");
             foreach(int k in gym.Lamps)
@@ -302,7 +371,7 @@ namespace ShadowWorkshopIntegration.Editor
             var random=new System.Random(2);var best=Quaternion.AngleAxis(120,Vector3.up);warmth=2;int found=0;
             for(int n=0;n<600&&found<40;n++)
             {
-                var q=RandomRotation(random);if(Quaternion.Angle(q,Quaternion.identity)<70)continue;
+                var q=RandomRotation(random);if(p.AngleToAnswer(q)<70)continue;
                 p.Render(q,Torch2Projection.Home);p.Evaluate();if(p.Score.Ready||Array.Exists(p.scores,s=>!s.visible))continue;
                 found++;if(p.Score.warmth<warmth){warmth=p.Score.warmth;best=q;}
             }
@@ -318,6 +387,7 @@ namespace ShadowWorkshopIntegration.Editor
             }
         }
         static string WallName(int k)=>k==0?"left":"right";
+        static string Flips(Torch2Flips flips)=>flips==(Torch2Flips.UpsideDown|Torch2Flips.Mirrored)?"upside down, mirrored, or both":flips==Torch2Flips.UpsideDown?"upside down":"mirrored";
         // Level ids owned by the Python pipeline.
         static HashSet<string> ScriptLevels()
         {
@@ -352,6 +422,8 @@ namespace ShadowWorkshopIntegration.Editor
                 return copies[mesh]=saved;
             }
             var made=gym.MakeLevel(gym.Pieces,ShadowOf);var levelPath=$"{LevelFolder}/{gym.id}.asset";
+            // A gathered pile is drawn tighter than the gym shows it: keep its drawn pieces out of each other.
+            if(made.drawGather<1){var clearance=new System.Text.StringBuilder();Torch2DrawnClearance.Solve(made,clearance);Debug.Log($"TORCH2_GYM_DRAWN {gym.id}: {clearance}");}
             var level=AssetDatabase.LoadAssetAtPath<Torch2Level>(levelPath);
             if(level){EditorUtility.CopySerialized(made,level);Object.DestroyImmediate(made);}else{AssetDatabase.CreateAsset(made,levelPath);level=made;}
             level.name=gym.id;EditorUtility.SetDirty(level);AssetDatabase.SaveAssets();
@@ -400,14 +472,19 @@ namespace ShadowWorkshopIntegration.Editor
                 if(table)Make(piece.label,tableParent,gym.transform,tablePose,piece);
             }
             // A level without a table layout scatters its things; an old layout stays in the scene, unhooked.
-            Undo.RecordObject(gym,"Open level in gym");gym.tableLayout=table?layout:null;gym.transitFly=level.transitFly;gym.transitOverlap=level.transitOverlap;
+            // The orb is at the new pile's answer now, so there is no view to come back from (saved views stay).
+            Undo.RecordObject(gym,"Open level in gym");gym.showingView=false;gym.tableLayout=table?layout:null;gym.transitFly=level.transitFly;gym.transitOverlap=level.transitOverlap;
             gym.id=ScriptLevels().Contains(level.name)?level.name+"Gym":level.name;
             gym.title=level.title;gym.button=level.button;gym.riddle=level.riddle;gym.hint=level.hint;gym.complete=level.complete;gym.accent=level.accent;
             gym.walls=level.lamps.Length>1?Torch2Gym.Walls.Both:level.lamps.Length==1&&level.lamps[0]==1?Torch2Gym.Walls.Right:Torch2Gym.Walls.Left;
-            gym.start=level.start*Quaternion.Inverse(level.solution);gym.autoStart=false;gym.iouMin=level.iouMin;gym.autoThreshold=false;gym.bothFaces=level.bothFaces;
+            // The threshold belongs to the pile, so Auto stays on and Check sets it again for whatever the pile becomes (a
+            // stale one let new piles solve at wrong angles). The start is a choice, kept; Check warns when it turns warm.
+            gym.start=level.start*Quaternion.Inverse(level.solution);gym.autoStart=false;gym.iouMin=level.iouMin;gym.autoThreshold=true;gym.bothFaces=level.bothFaces;
             gym.leftSlide=level.leftSlide;gym.rightSlide=level.rightSlide;gym.layers=level.layers!=null?(AudioClip[])level.layers.Clone():new AudioClip[0];gym.cueVolume=level.cueVolume;
             gym.tiers=level.tiers;gym.lookalikeAngle=level.lookalikeAngle;gym.snapWarmth=level.snapWarmth;gym.snapAngle=level.snapAngle;
-            gym.report=$"Opened {level.name}.";EditorUtility.SetDirty(gym);gym.Refresh(true);
+            gym.flips=level.flips;gym.cueAngle=level.cueAngle;gym.heldSnapAngle=level.heldSnapAngle;gym.drawGather=level.drawGather;gym.drawGatherFrom=level.drawGatherFrom;
+            gym.anyTurn=level.anyTurn;gym.lockAngle=level.lockAngle;
+            gym.report=$"Opened {level.name}. Auto Threshold is on: Check level sets it for this pile (the level had {level.iouMin:0.00}).";EditorUtility.SetDirty(gym);gym.Refresh(true);
         }
 
         // A new object under parent at a pose given in space's frame; with a piece, drawing it.
@@ -418,6 +495,84 @@ namespace ShadowWorkshopIntegration.Editor
             if(piece is Torch2Piece p){go.transform.localScale=p.Scale;go.AddComponent<MeshFilter>().sharedMesh=p.mesh;go.AddComponent<MeshRenderer>().sharedMaterials=p.materials;}
             return go;
         }
+        // ---- Saved views: orb rotations to come back to. Only the cluster turns; the pieces under it (the answer) never
+        // move. Everything here is undoable.
+        public static void SaveView(Torch2Gym gym)
+        {
+            if(!gym.cluster)return;Undo.RecordObject(gym,"Save view");int i=gym.SaveView();Dirty(gym);
+            Debug.Log($"TORCH2_GYM_VIEW saved {gym.views[i].name}, {gym.AngleFromAnswer(gym.views[i].rotation):0} degrees from the answer",gym);
+        }
+        public static void ShowView(Torch2Gym gym,int i)
+        {
+            if(!gym.cluster||i<0||i>=gym.views.Count)return;
+            Undo.RecordObjects(new Object[]{gym,gym.cluster},"Show saved view");gym.ShowView(i);Dirty(gym);
+        }
+        public static void BackToOriginal(Torch2Gym gym)
+        {
+            if(!gym.cluster||!gym.showingView)return;
+            Undo.RecordObjects(new Object[]{gym,gym.cluster},"Back to original rotation");gym.BackToOriginal();Dirty(gym);
+        }
+        // Keeps the orb where a view turned it and forgets the rotation before.
+        public static void KeepRotation(Torch2Gym gym){Undo.RecordObject(gym,"Keep orb rotation");gym.showingView=false;Dirty(gym);}
+        public static void RenameView(Torch2Gym gym,int i,string name)
+        {
+            if(i<0||i>=gym.views.Count)return;Undo.RecordObject(gym,"Rename view");var view=gym.views[i];view.name=name;gym.views[i]=view;Dirty(gym);
+        }
+        public static void DeleteView(Torch2Gym gym,int i){if(i<0||i>=gym.views.Count)return;Undo.RecordObject(gym,"Delete view");gym.views.RemoveAt(i);Dirty(gym);}
+        // Deletes every saved view; the orb's rotation, the way back to the original and the pieces stay as they are.
+        public static bool ClearViews(Torch2Gym gym,bool ask=true)
+        {
+            if(gym.views.Count==0)return false;
+            if(ask&&!EditorUtility.DisplayDialog("Clear saved views",$"Delete all {gym.views.Count} saved views on {gym.name}?\n\nThe orb stays where it is and the pieces are not touched{(gym.showingView?"; Back to original rotation still works":"")}. Edit > Undo brings the views back.","Clear","Cancel"))return false;
+            Undo.RecordObject(gym,"Clear saved views");gym.views.Clear();Dirty(gym);return true;
+        }
+        // The gym's views become these (undoable, as one step); false when they already were.
+        public static bool KeepViews(Torch2Gym gym,List<Torch2Gym.View> views)
+        {
+            if(SameViews(gym.views,views))return false;
+            int before=gym.views.Count;Undo.RecordObject(gym,"Keep views from Play mode");gym.views=new List<Torch2Gym.View>(views);Dirty(gym);
+            Debug.Log($"TORCH2_GYM_VIEW kept the views from Play mode on {gym.name}: {before} before, {views.Count} now",gym);return true;
+        }
+        static bool SameViews(List<Torch2Gym.View> a,List<Torch2Gym.View> b)
+        {
+            if(a.Count!=b.Count)return false;
+            for(int i=0;i<a.Count;i++){if(a[i].name!=b[i].name)return false;for(int c=0;c<4;c++)if(Mathf.Abs(a[i].rotation[c]-b[i].rotation[c])>1e-6f)return false;}
+            return true;
+        }
+        static void Dirty(Torch2Gym gym)
+        {
+            EditorUtility.SetDirty(gym);if(!Application.isPlaying&&gym.gameObject.scene.IsValid())EditorSceneManager.MarkSceneDirty(gym.gameObject.scene);
+            EditorApplication.QueuePlayerLoopUpdate();SceneView.RepaintAll();
+        }
+        // Play mode throws away what changed on scene objects, the gym's views included. So as Play mode ends every gym's
+        // list goes into the session, and once edit mode is back it lands on the gym at the same place (scene, hierarchy).
+        public const string ViewsKey="Torch2Gym.Views";
+        [Serializable] sealed class KeptViews{public List<KeptGym> gyms=new List<KeptGym>();}
+        [Serializable] sealed class KeptGym{public string key;public List<Torch2Gym.View> views;}
+        public static string ViewKey(Torch2Gym gym)
+        {
+            var path="";for(var t=gym.transform;t;t=t.parent)path="/"+t.GetSiblingIndex()+" "+t.name+path;
+            return gym.gameObject.scene.path+path;
+        }
+        public static void RememberViews()
+        {
+            var kept=new KeptViews();
+            foreach(var gym in Object.FindObjectsByType<Torch2Gym>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+                if(gym.gameObject.scene.IsValid())kept.gyms.Add(new KeptGym{key=ViewKey(gym),views=new List<Torch2Gym.View>(gym.views)});
+            if(kept.gyms.Count>0)SessionState.SetString(ViewsKey,JsonUtility.ToJson(kept));else SessionState.EraseString(ViewsKey);
+        }
+        public static void RestoreViews()
+        {
+            var json=SessionState.GetString(ViewsKey,"");SessionState.EraseString(ViewsKey);if(json=="")return;
+            var gyms=Object.FindObjectsByType<Torch2Gym>(FindObjectsInactive.Include,FindObjectsSortMode.None);
+            foreach(var entry in JsonUtility.FromJson<KeptViews>(json).gyms)
+            {
+                var gym=Array.Find(gyms,g=>ViewKey(g)==entry.key);
+                if(gym)KeepViews(gym,entry.views??new List<Torch2Gym.View>());
+                else if(entry.views!=null&&entry.views.Count>0)Debug.LogWarning($"TORCH2_GYM_VIEW no gym at {entry.key} after Play mode, so its {entry.views.Count} views were not kept: {JsonUtility.ToJson(new KeptGym{key=entry.key,views=entry.views})}");
+            }
+        }
+
         // Exports, then plays the level alone in the torch-levels-2 scene; leaving Play comes back to the gym.
         public static void Play(Torch2Gym gym)
         {
@@ -446,7 +601,9 @@ namespace ShadowWorkshopIntegration.Editor
         static void RefreshGyms(){if(EditorApplication.isPlayingOrWillChangePlaymode)return;foreach(var gym in Object.FindObjectsByType<Torch2Gym>(FindObjectsSortMode.None))if(gym.isActiveAndEnabled)gym.Refresh();}
         static void Changed(PlayModeStateChange state)
         {
+            if(state==PlayModeStateChange.ExitingPlayMode){Torch2GymTools.RememberViews();return;}
             if(state!=PlayModeStateChange.EnteredEditMode)return;
+            Torch2GymTools.RestoreViews();
             var back=SessionState.GetString(Torch2GymTools.ReturnKey,"");SessionState.EraseString(Torch2GymTools.PlayKey);SessionState.EraseString(Torch2GymTools.ReturnKey);
             if(back!=""&&File.Exists(back))EditorSceneManager.OpenScene(back);
         }

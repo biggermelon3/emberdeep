@@ -26,7 +26,7 @@ namespace FireRescue.Tests
         }
 
         // Headset test 4 (2026-11-22): one centred row on the board's front lip, whichever hand holds the water, clear of the
-        // pump cap, the bell, the rim's token and hourglass for every slot count.
+        // pump cap, the bell and the rim's token for every slot count (the hourglass left the rim on 2026-12-05).
         [Test] public void TheTrayIsOneCentredRowOnTheFrontLipClearOfThePumpBellAndToken()
         {
             var board=EmberdeepRimHud.DefaultBoard;
@@ -39,7 +39,7 @@ namespace FireRescue.Tests
                 Assert.AreEqual(board.min.z+EmberdeepPieceView.TrayInset+EmberdeepPieceView.TrayDepth*.5f,c.z,1e-5f,"On the front lip: the pump needs no slide back");
                 Assert.Less(c.z+EmberdeepPieceView.TrayDepth*.5f,EmberdeepBoardLayout.FrontRowZ-.4f,"In front of the front row");
                 var pump=new Vector2(pumpSide*EmberdeepWaterTuning.PumpSideX,EmberdeepWaterTuning.PumpForward);
-                // The rim's token and hourglass stand on the water-hand front corner (opposite the pump).
+                // The rim's token stands on the water-hand front corner (opposite the pump).
                 var rim=EmberdeepRimHud.LayoutFor(board,-pumpSide);
                 for(int n=1;n<=EmberdeepPieceView.MaxSlots;n++)for(int s=0;s<n;s++)foreach(float free in new[]{1f,-1f})
                 {
@@ -50,7 +50,6 @@ namespace FireRescue.Tests
                     Assert.Greater(Vector2.Distance(xz,new Vector2(rim.Token.x,rim.Token.z)),reach,"...nor of the token");
                     Assert.Less(Mathf.Abs(p.x-c.x)+.37f,EmberdeepPieceView.TrayWidth*.5f,"Inside the widest tray");
                 }
-                Assert.Greater(Mathf.Abs(rim.Hourglass.x-c.x)-EmberdeepPieceView.TrayWidth*.5f,.2f,"The widest tray stops short of the hourglass");
             }
             // Slot 0 on the water-hand side; the last (the plane token) on the free-hand side; SlotPitch apart.
             Assert.Greater(EmberdeepPieceView.SlotLocal(4,5,1).x,EmberdeepPieceView.SlotLocal(0,5,1).x,"left water hand: last slot on the right");

@@ -28,18 +28,13 @@ namespace FireRescue
             {
                 bool left=i==0;
                 bool poseValid=hands.ReadObjectPose(left,out var palm,out var pinch,out bool pinchValid);
-                float strength;Vector3 contact;
-                bool closureValid=hands.UsesPortableGrip?hands.TryReadPortableGrip(left,out strength,out contact):
-                    EmberdeepHandGrasp.TryReadClosure(hands.TrackedHand(left),out strength,out contact);
-                Quaternion gripRotation;
-                bool frameValid=hands.UsesPortableGrip?hands.TryReadPortableGripFrame(left,out gripRotation):
-                    EmberdeepHandGrasp.TryReadPalmFrame(hands.TrackedHand(left),out gripRotation);
-                bool valid=poseValid && closureValid && frameValid;
-                toolHands[i]=new FireToolManipulation.Hand{Valid=valid,Palm=palm,Contact=contact,Closure=strength,
-                    HasGripFrame=frameValid,GripRotation=gripRotation};
+                var tool=toolHands[i]=EmberdeepHandGrasp.ReadToolHand(hands,left,poseValid,palm);
+                var contact=tool.Contact;
+                bool valid=tool.Valid;
+                ReadPieceHand(i,poseValid,pinch,pinchValid);
                 bool tipValid=hands.ReadHand(left,out _,out var tip,out _);
                 objectHands[i]=new EmberdeepRefillInteraction.Hand(valid,palm,pinchValid?pinch:.04f,tipValid?tip:contact)
-                    {UsesGrip=true,GripValid=valid,GripStrength=strength,GripContact=contact,HasGripContact=true};
+                    {UsesGrip=true,GripValid=valid,GripStrength=tool.Closure,GripContact=contact,HasGripContact=true};
             }
         }
         void ProcessToolPickup(float dt)

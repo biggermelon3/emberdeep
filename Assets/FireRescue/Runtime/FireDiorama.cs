@@ -6,7 +6,22 @@ namespace FireRescue
     // Rebuilt only between incidents; all interaction still comes from the shared water simulation.
     public sealed class FireDiorama : MonoBehaviour
     {
-        sealed class PropView { public Transform Fill, Rotor, Root; public Renderer Body; public TextMesh Label; public Renderer[] Authored; public bool AuthoredTank; }
+        sealed class PropView { public Transform Fill, Rotor, Root; public Renderer Body; public TextMesh Label; public Renderer[] Authored; public bool AuthoredTank; public float BarWidth=.8f; }
+        // Owner item 5 (2026-12-06): the kit cabin at .7 of its modelled size (it overflowed its hex: 1.58 x 1.41 board units,
+        // 1.56 tall), turned to its level's facing (Prop.Yaw, set in the level gym). Only the model turns: the safety bar and
+        // the label stay square to the player. The sim is unchanged: Position, the water target sphere and the tower
+        // keep-out are points and radii that never read the model. The gym's preview builds its cabins with CreateCabin too.
+        public const float CabinScale=.7f;
+        // The safety bar and the PROTECT label over the smaller roof (1.4 and 1.65 at full size); the bar a little wider than
+        // the scaled .8 so it still reads, the label's letters unscaled.
+        public const float CabinBarY=1.4f*CabinScale, CabinLabelY=1.65f*CabinScale, CabinBarWidth=.62f;
+        // The kit's cabin (EmberdeepArtLibrary "Cabin") under parent at its origin, scaled and turned yaw degrees. Null: no kit.
+        public static Transform CreateCabin(EmberdeepArtLibrary art,Transform parent,float yaw)
+        {
+            var cabin=art?art.Create("Cabin",parent,Vector3.zero,CabinScale):null;
+            if(cabin)cabin.localRotation=Quaternion.Euler(0,yaw,0);
+            return cabin;
+        }
         PropView[] views=System.Array.Empty<PropView>();
         Transform scenery;
         Material foliage,bark,water,panel;
@@ -36,9 +51,9 @@ namespace FireRescue
             views=new PropView[run.Props.Length];
             for(int i=0;i<views.Length;i++)
             {
-                var data=run.Props[i];var root=new GameObject(data.Kind+" "+i).transform;root.SetParent(scenery,false);root.localPosition=new Vector3(data.Position.x,0,data.Position.z);
+                var data=run.Props[i];var root=new GameObject(data.Kind+" "+i).transform;root.SetParent(scenery,false);root.localPosition=new Vector3(data.Position.x,data.Kind==FirePropKind.Cabin?data.Position.y-.7f:0,data.Position.z); // a cabin on its tile's lift (2026-12-05)
                 var view=new PropView{Root=root};views[i]=view;
-                if(data.Kind==FirePropKind.Reservoir)BuildReservoir(view,data.Position.y);else BuildCabin(view);
+                if(data.Kind==FirePropKind.Reservoir)BuildReservoir(view,data.Position.y);else BuildCabin(view,data.Yaw);
                 // §11b: no text on the board in the spell flow; the cabin keeps its health bar.
                 if(run.SpellMode && view.Label)view.Label.gameObject.SetActive(false);
             }
@@ -68,18 +83,19 @@ namespace FireRescue
             view.Label=Label(root,"FILL TO RAIN",new Vector3(0,height+.75f,0),.17f,new Color(.5f,.93f,1));
             EmberdeepCraftDetails.Reservoir(root,height);
         }
-        void BuildCabin(PropView view)
+        void BuildCabin(PropView view,float yaw)
         {
             var root=view.Root;
-            var cabin=art?art.Create("Cabin",root,Vector3.zero):null;
+            var cabin=CreateCabin(art,root,yaw);
             if(cabin)
             {
                 view.Authored=cabin.GetComponentsInChildren<Renderer>();
-                view.Body=view.Authored[0];
-                view.Fill=Part("Cabin safety",PrimitiveType.Cube,root,new Vector3(0,1.4f,0),new Vector3(.8f,.055f,.035f),new Color(.3f,1,.6f),foliage).transform;
-                view.Label=Label(root,"PROTECT +$50",new Vector3(0,1.65f,0),.13f,new Color(1,.86f,.5f));
+                view.Body=view.Authored[0];view.BarWidth=CabinBarWidth;
+                view.Fill=Part("Cabin safety",PrimitiveType.Cube,root,new Vector3(0,CabinBarY,0),new Vector3(CabinBarWidth,.055f,.035f),new Color(.3f,1,.6f),foliage).transform;
+                view.Label=Label(root,"PROTECT +$50",new Vector3(0,CabinLabelY,0),.13f,new Color(1,.86f,.5f));
                 return;
             }
+            // The legacy flow's primitive cabin (no art kit): full size, unturned.
             Part("Cabin foundation",PrimitiveType.Cube,root,new Vector3(0,.06f,0),new Vector3(1.02f,.12f,.9f),new Color(.38f,.4f,.34f),bark);
             view.Body=Part("Cabin walls",PrimitiveType.Cube,root,new Vector3(0,.43f,0),new Vector3(.87f,.73f,.75f),new Color(.88f,.67f,.38f),foliage).GetComponent<Renderer>();
             for(int side=-1;side<=1;side+=2)
@@ -105,7 +121,7 @@ namespace FireRescue
                 }
                 else
                 {
-                    v.Fill.localScale=new Vector3(Mathf.Max(.02f,.8f*p.Health01),.055f,.035f);
+                    v.Fill.localScale=new Vector3(Mathf.Max(.02f,v.BarWidth*p.Health01),.055f,.035f);
                     Tint(v.Fill.GetComponent<Renderer>(),Color.Lerp(new Color(1,.2f,.07f),new Color(.3f,1,.6f),p.Health01));
                     v.Label.text=p.Health01<=0?"CABIN LOST":$"PROTECT {p.Health01:P0}";
                     if(v.Authored!=null)

@@ -34,6 +34,42 @@ namespace FireRescue
             return card;
         }
         public override string ToString()=>Id;
+
+        // ---- Draft timing (finale, LoopSpec §9): lines written before they are recorded --------------------------------
+        // A draft line is timed from its text at DraftWordsPerSecond (the script's "about 2.5 words a second"), cards back to
+        // back with DraftCardGap between them, so its subtitles play on their own with no clip. Once the owner records it
+        // (Resources/EmberdeepVoice/<id>.wav), FitTo times it on the clip instead: the clip's length, the voice ending
+        // DraftTail before it (the processed clips' reverb tail, ~.73 s measured on the camp lines), the cards spread over
+        // the speech by word count. Measuring the cards (vo-clean: sapi_words.ps1 + card_times.py) then replaces the draft
+        // with a measured line, as for the camp lines.
+        public const float DraftWordsPerSecond=2.5f,DraftCardGap=.3f,DraftTail=.7f,DraftMinCard=1.6f;
+        public bool Draft {get;private set;}
+        public static EmberdeepSpiritLine Drafted(string id,float pauseAfter,params string[] cards)
+        {
+            var timed=new (float At,string Text)[cards.Length];float t=0;
+            for(int i=0;i<cards.Length;i++)
+            {
+                timed[i]=(t,cards[i]);
+                t+=Mathf.Max(DraftMinCard,Words(cards[i])/DraftWordsPerSecond)+(i<cards.Length-1?DraftCardGap:0);
+            }
+            return new EmberdeepSpiritLine(id,t+DraftTail,t,pauseAfter,timed){Draft=true};
+        }
+        // This draft line timed on a recorded clip of clipSeconds (a measured line is returned as it is).
+        public EmberdeepSpiritLine FitTo(float clipSeconds)
+        {
+            if(!Draft || !(clipSeconds>.1f) || float.IsInfinity(clipSeconds))return this;
+            float speech=Mathf.Max(clipSeconds*.6f,clipSeconds-DraftTail);
+            int total=0;foreach(var c in Cards)total+=Words(c.Text);total=Mathf.Max(1,total);
+            var timed=new (float At,string Text)[Cards.Length];int before=0;
+            for(int i=0;i<Cards.Length;i++){timed[i]=(speech*before/total,Cards[i].Text);before+=Words(Cards[i].Text);}
+            return new EmberdeepSpiritLine(Id,clipSeconds,speech,PauseAfter,timed);
+        }
+        public static int Words(string text)
+        {
+            int n=0;bool inWord=false;
+            foreach(char c in text??""){bool letter=!char.IsWhiteSpace(c);if(letter && !inWord)n++;inWord=letter;}
+            return n;
+        }
     }
 
     public static class EmberdeepSpiritLines
@@ -42,13 +78,14 @@ namespace FireRescue
         // Default PauseAfter .8 (~1.1 s heard); 1.0-1.2 after a joke or a question, so it can land.
         public const float AfterWords=.15f,Pause=.8f,PauseLong=1.15f;
         // ---- Intro: the spirit has just come out of the tent ----------------------------------------------------------
-        public static readonly EmberdeepSpiritLine Intro1=new("intro.1",14.21f,13.68f,PauseLong,
+        // Re-recorded 2026-12-06 (owner's DJI take, .agents/local/vo/take-2026-12-06): card times from word/sentence alignment.
+        public static readonly EmberdeepSpiritLine Intro1=new("intro.1",13.65f,12.85f,PauseLong,
             (0,"Hmm. Ah, I see. So YOU'RE the new forest guardian they sent?"),
-            (6.19f,"And your name is... You know what, I don't care."),
-            (9.65f,"Let's get your orientation over with, so you can leave me in peace."));
-        public static readonly EmberdeepSpiritLine Intro2=new("intro.2",6.89f,6.3f,Pause,
+            (6.12f,"And your name is... You know what, I don't care."),
+            (9.46f,"Let's get your orientation over with, so you can leave me in peace."));
+        public static readonly EmberdeepSpiritLine Intro2=new("intro.2",6.85f,6.36f,Pause,
             (0,"See that blue gem on the back of your hand?"),
-            (2.22f,"That's where your water lives. You'll need it to protect the forest."));
+            (4.66f,"That's where your water lives. You'll need it to protect the forest."));
         // ---- Campfire: palm water --------------------------------------------------------------------------------------
         public static readonly EmberdeepSpiritLine FireAim=new("fire.aim",9.5f,8.67f,1f,
             (0,"Now, see that unattended, unauthorized campfire?"),
@@ -97,7 +134,7 @@ namespace FireRescue
             (14.07f,"...Okay. Get out of here."));
 
         public static readonly EmberdeepSpiritLine[] All=
-            {Intro1,Intro2,FireAim,FirePress,FireFirstSpray,FireNag1,FireNag2,PumpJoke,PumpHow,PumpNag,PumpDone,SheepFire,SheepNag,PetHow,Outro};
+            {Intro1,Intro2,FireAim,FirePress,PumpJoke,PumpHow,PumpDone,SheepFire,PetHow,Outro};
 
         // ---- Plan phase (fireground; owner 2026-11-22) -------------------------------------------------------------------
         // One intro line per topic, said once when the Plan phase of the level that introduces it starts
@@ -106,19 +143,61 @@ namespace FireRescue
         // Card times come from word alignment (sapi_words.ps1, confidence .86 / .85), snapped to a speech onset up to
         // .35 s earlier, +.02 s for the pitch shifter. With no clip in Resources/EmberdeepVoice a line never plays
         // (ship-safe). Not in All: the camp's own tests walk All.
-        public static readonly EmberdeepSpiritLine PlanTower=new("plan.tower",27.47f,26.55f,Pause,
+        // Owner's script and take 2026-12-06 (owner's DJI take, .agents/local/vo/take-2026-12-06): card times from word/sentence alignment.
+        public static readonly EmberdeepSpiritLine PlanTower=new("plan.tower",20.29f,19.73f,Pause,
             (0,"Water towers! What do they do? Where do they come from?"),
-            (4.69f,"And why 'water tower', not 'tower water'? Hmm. Anyway."),
-            (10.98f,"Put one in the middle of the trees,"),
-            (12.58f,"and when fire comes near, it rains on everything around it."),
-            (16.58f,"Set them down while time's frozen, before you ring the bell,"),
-            (19.81f,"or even once the fire's going."),
-            (22.11f,"But they're a one-time thing. Once it's rained, it's done. No refills."));
-        public static readonly EmberdeepSpiritLine PlanWind=new("plan.wind",22.38f,21.46f,Pause,
-            (0,"Wind. What a cruel creature, lurking in this naive little paradise."),
-            (8.5f,"They lure you close, then rip your heart out and smash it to pieces."),
-            (13.74f,"Anyway. Be careful of them. They help the fire spread."),
-            (17.73f,"Watch the weathervane: the fire runs the way it points."));
-        public static readonly EmberdeepSpiritLine[] Plan={PlanTower,PlanWind};
+            (4.38f,"And why 'water tower', not 'tower water'? Hmm. Anyway."),
+            (9.99f,"Put one around the fire, on any open patch,"),
+            (12.86f,"and it'll douse the fire nearby."),
+            (15.13f,"You can set them down in the Plan phase,"),
+            (17.01f,"or while you're actively handling all the fiascos."));
+        public static readonly EmberdeepSpiritLine PlanWind=new("plan.wind",12.55f,11.83f,Pause,
+            (0,"You know, my second girlfriend was actually a wind spirit."),
+            (3.11f,"That vile and cruel creature."),
+            (5.53f,"Anyway. Be careful of them. They help the fire spread."),
+            (8.89f,"Watch the weathervane: the fire runs the way it points."));
+        // The Rain Fan lesson (GREAT PASTURE, LEVELS 2026-12-03): three lines in a row at its Plan start. Text: draft script v3
+        // section A (.agents/local/vo/script-v3.md), for the owner to rewrite and record; draft timing until then
+        // (Drafted). Like the lines above, a line with no clip never plays.
+        // Owner's script (2026-12-06, TODO page 1.3-1.5); "[chuckles]" is a direction, not a subtitle.
+        // Recorded 2026-12-06 (owner's take, .agents/local/vo/take-2026-12-06): card times from word alignment.
+        public static readonly EmberdeepSpiritLine PlanFanIntro=new("plan.fan.intro",8.45f,7.74f,PauseLong,
+            (0,"...Second form: Rain Fan..."),
+            (2.51f,"Oh, I didn't realize there were actually a few more pages"),
+            (5.72f,"on how to use your gem here."));
+        public static readonly EmberdeepSpiritLine PlanFanHow=new("plan.fan.how",7.75f,7.22f,Pause,
+            (0,"So, let's see here..."),
+            (1.47f,"Open both of your palms and push them towards the fire."),
+            (5.21f,"And close your hands to stop."));
+        public static readonly EmberdeepSpiritLine PlanFanWhy=new("plan.fan.why",6.35f,5.66f,Pause,
+            (0,"Ah, seems to be a pretty neat trick"),
+            (2.32f,"to use on big patches of grass or lots of animals."));
+        public static readonly EmberdeepSpiritLine[] PlanFan={PlanFanIntro,PlanFanHow,PlanFanWhy};
+        public static readonly EmberdeepSpiritLine[] Plan={PlanTower,PlanWind,PlanFanIntro,PlanFanHow,PlanFanWhy};
+
+        // ---- Finale: camp at night after the last level (LoopSpec §9, EmberdeepFinaleFlow) ------------------------------
+        // Text: draft script v3 section B (.agents/local/vo/script-v3.md), for the owner to rewrite and record. Draft timing:
+        // they play as subtitles with no clip, and a recorded clip takes over the timing (FitTo). Not in All (the camp
+        // tutorial's tests walk All and want clips).
+        public static readonly EmberdeepSpiritLine EndArrive=EmberdeepSpiritLine.Drafted("end.arrive",PauseLong,
+            "Well, well, well. Look at that. The forest is still here.",
+            "I had a whole speech ready for when it wasn't.");
+        public static readonly EmberdeepSpiritLine EndSheep=EmberdeepSpiritLine.Drafted("end.sheep",Pause,
+            "Even the sheep made it. All of them.",
+            "Against every instinct they have.");
+        public static readonly EmberdeepSpiritLine EndPraise=EmberdeepSpiritLine.Drafted("end.praise",Pause,
+            "And, um, I guess that's not bad for your first day here.",
+            "Actually, you did pretty well, guardian.");
+        public static readonly EmberdeepSpiritLine EndWarn=EmberdeepSpiritLine.Drafted("end.warn",PauseLong,
+            "Now go and rest. The fire will be back.",
+            "It always comes back.",
+            "But so, apparently, do you.");
+        public static readonly EmberdeepSpiritLine EndCredits=EmberdeepSpiritLine.Drafted("end.credits",.6f,
+            "And now, the part where we pretend everyone reads the names.",
+            "Roll it.");
+        public static readonly EmberdeepSpiritLine[] Finale={EndArrive,EndPraise,EndCredits};
+        // Owner's script cut (2026-12-06, the TODO page's VO rows): defined so they can come back, never played. Their camp
+        // clips stay in Resources/EmberdeepVoice for now.
+        public static readonly EmberdeepSpiritLine[] Cut={FireFirstSpray,FireNag1,FireNag2,PumpNag,SheepNag,EndSheep,EndWarn};
     }
 }

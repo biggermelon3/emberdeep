@@ -11,17 +11,22 @@ namespace CloudGarden.Integration
     // for a pinch the ray slows almost to a stop, so the pinch itself does not knock it off the button.
     // Used when the runtime has no aim of its own (a mocked pose) or, with force, always: Pico's own aim jitters and
     // follows the wrist. It sits on the ray's HandPointerPose object and runs after it on every hand update.
+    // The shoulders face the way the body does (Body), not the head: a glance to the side, at a button off to the right,
+    // would otherwise swing the estimated shoulder forward by a hand's width and turn the ray away from the hand.
     public sealed class ShoulderHandAim : MonoBehaviour
     {
         const float ShoulderDrop=.14f,ShoulderWidth=.16f,ShoulderBack=.04f;
         // Pinch span (index tip to thumb tip) where the ray starts to slow, and where it is all but held.
         const float SlowFrom=.065f,HeldAt=.03f;
+        // The body turns with the head only once the head is further round than BodyLag (degrees), and otherwise drifts
+        // after it this slowly (seconds to close most of the gap), so a turn that stays does bring the shoulders round.
+        public const float BodyLag=50,BodyDrift=6;
         public bool Overriding{get;private set;}
         public bool Force;
         IHand hand;
         Transform head;
         OneEuro origin=new OneEuro(1.2f,3f),direction=new OneEuro(.8f,1.5f);
-        Vector3 lastDirection;
+        Vector3 lastDirection,body;
 
         public static ShoulderHandAim Attach(HandPointerPose pointer,Transform head,bool force)
         {
@@ -41,7 +46,8 @@ namespace CloudGarden.Integration
             {origin.Reset();direction.Reset();lastDirection=Vector3.zero;return;}
             float dt=Mathf.Max(Time.unscaledDeltaTime,1e-4f);
             var at=origin.Filter(Vector3.Lerp(index.position,thumb.position,.5f),dt);
-            var wanted=Pointing(head,hand.Handedness==Handedness.Left,at);
+            body=Body(body,head.forward,dt);
+            var wanted=Pointing(head.position,body,hand.Handedness==Handedness.Left,at);
             // Closing fingers: the ray follows the filter ever more slowly, so it all but holds where it was when the pinch began.
             float hold=hand.GetJointPose(HandJointId.HandIndexTip,out var tip)&&hand.GetJointPose(HandJointId.HandThumbTip,out var thumbTip)
                 ?Mathf.InverseLerp(SlowFrom,HeldAt,Vector3.Distance(tip.position,thumbTip.position)):0;
@@ -49,13 +55,24 @@ namespace CloudGarden.Integration
             lastDirection=lastDirection.sqrMagnitude>0?Vector3.Slerp(lastDirection,filtered,1-.96f*hold).normalized:filtered;
             transform.SetPositionAndRotation(at,Quaternion.LookRotation(lastDirection,Vector3.up));
         }
-        // From an estimated shoulder (below and beside the head, a little behind it) through the hand.
-        public static Vector3 Pointing(Transform head,bool left,Vector3 hand)
+        // From an estimated shoulder (below and beside the head, a little behind it, square to the body) through the hand.
+        public static Vector3 Pointing(Transform head,bool left,Vector3 hand)=>Pointing(head.position,head.forward,left,hand);
+        public static Vector3 Pointing(Vector3 head,Vector3 body,bool left,Vector3 hand)
         {
-            var flat=Vector3.ProjectOnPlane(head.forward,Vector3.up);if(flat.sqrMagnitude<1e-4f)flat=Vector3.forward;flat.Normalize();
+            var flat=Vector3.ProjectOnPlane(body,Vector3.up);if(flat.sqrMagnitude<1e-4f)flat=Vector3.forward;flat.Normalize();
             var right=Vector3.Cross(Vector3.up,flat);
-            var shoulder=head.position+Vector3.down*ShoulderDrop+right*(left?-ShoulderWidth:ShoulderWidth)-flat*ShoulderBack;
+            var shoulder=head+Vector3.down*ShoulderDrop+right*(left?-ShoulderWidth:ShoulderWidth)-flat*ShoulderBack;
             var direction=hand-shoulder;return direction.sqrMagnitude<1e-6f?flat:direction.normalized;
+        }
+        // The body's facing (level) after dt, from where it faced and where the head now looks.
+        public static Vector3 Body(Vector3 body,Vector3 headForward,float dt)
+        {
+            var look=Vector3.ProjectOnPlane(headForward,Vector3.up);
+            if(look.sqrMagnitude<1e-4f)return body.sqrMagnitude>1e-4f?body:Vector3.forward;
+            look.Normalize();if(body.sqrMagnitude<1e-4f)return look;
+            float gap=Vector3.SignedAngle(body,look,Vector3.up),beyond=Mathf.Sign(gap)*Mathf.Max(0,Mathf.Abs(gap)-BodyLag);
+            float turn=beyond+(gap-beyond)*(1-Mathf.Exp(-dt*3/BodyDrift));
+            return Quaternion.AngleAxis(turn,Vector3.up)*body.normalized;
         }
     }
 

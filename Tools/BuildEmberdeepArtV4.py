@@ -139,7 +139,7 @@ def tube(group, points, radii, mat, sides=8, cap=True):
             faces.append((c0, k, (k + 1) % sides)); faces.append((c1, last + (k + 1) % sides, last + k))
     mesh(group, verts, faces, mat)
 
-def lathe(group, center, profile, mat, sides=16, wobble=0, seed=0):
+def lathe(group, center, profile, mat, sides=16, wobble=0, seed=0, loop=False):
     """Revolve (radius, height) pairs around Y. A zero radius closes the form with a pole."""
     c = Vector(center); verts = []; faces = []; rings = []
     for j, (r, y) in enumerate(profile):
@@ -150,6 +150,7 @@ def lathe(group, center, profile, mat, sides=16, wobble=0, seed=0):
                 a = k * math.tau / sides; rr = r * (1 + wobble * noise.noise(Vector((math.cos(a) * 1.3 + seed, y * 9, math.sin(a) * 1.3))))
                 verts.append(c + Vector((math.cos(a) * rr, y, math.sin(a) * rr))); ring.append(len(verts) - 1)
             rings.append(ring)
+    if loop: rings.append(rings[0])  # annular fittings share their closing seam
     for j in range(len(rings) - 1):
         a, b = rings[j], rings[j + 1]
         for k in range(sides):
@@ -401,17 +402,30 @@ for i, (x, z, sx, sz) in enumerate([(-.13, .07, .15, .14), (-.02, .10, .12, .11)
     blob('Base', (x, .008, z), (sx, .024, sz), 'Stone' if i % 2 else 'Slate', 60 + i, 1, .18)
 C = Vector((-.13, 0, .065))
 # Enamel pump column with a flared foot and a domed cap.
-lathe('Body', C, [(.052, .016), (.056, .024), (.046, .040), (.036, .058), (.034, .150), (.040, .164), (.042, .178), (.036, .192), (.020, .204), (0, .208)], 'Teal', 18)
-for y in [.044, .158]: lathe('Hardware', C, [(.038, y - .006), (.0415, y - .003), (.0415, y + .003), (.038, y + .006)], 'Brass', 18)
+lathe('Body', C, [(0, .016), (.049, .016), (.052, .016), (.056, .024), (.046, .040), (.036, .058), (.034, .150), (.040, .164), (.042, .178), (.036, .192), (.020, .204), (0, .208)], 'Teal', 18)
+for y in [.044, .158]:
+    lathe('Hardware', C, [(.033, y - .006), (.038, y - .006), (.0415, y - .003),
+          (.0415, y + .003), (.038, y + .006), (.033, y + .006)], 'Brass', 18, loop=True)
 for k in range(8):
     a = k * math.tau / 8; blob('Hardware', C + Vector((math.cos(a) * .049, .03, math.sin(a) * .049)), (.008, .006, .008), 'Brass', k, 0, 0)
 # Glass water gauge and a cream leaf badge face the player.
 rbox('Gauge', C + Vector((0, .105, -.0345)), (.014, .056, .006), 'Cyan', .45)
 rbox('Hardware', C + Vector((0, .105, -.0335)), (.020, .064, .004), 'Brass', .3)
-blade('Hardware', C + Vector((.022, .078, -.031)), C + Vector((.022, .118, -.027)), .009, 'Cream', .05, 2)
+# A solid enamel leaf with a raised midrib; its rear face seats into the curved column.
+with xf(C + Vector((.020, .098, -.029)), rot=(0, -34, -8)):
+    rim = [(0, -.020, 0), (-.006, -.009, 0), (-.008, .002, 0), (0, .020, 0),
+           (.006, .009, 0), (.008, -.002, 0)]
+    verts = rim + [(0, 0, -.003), (0, 0, .004)]
+    mesh('Hardware', verts, [(i, (i + 1) % 6, 6) for i in range(6)] +
+         [((i + 1) % 6, i, 7) for i in range(6)], 'Cream')
 # The spout sweeps over to the outlet above the basin.
 tube('Spout', [C + Vector((.02, .135, -.01)), C + Vector((.07, .158, -.03)), Vector((-.02, .160, .01)), Vector((.0, .146, -.005)), Vector((.0, .126, -.014))], [.019, .019, .0185, .018, .0175], 'Teal', 10)
-lathe('Hardware', (0, .118, -.014), [(.0185, .0), (.021, .003), (.021, .010), (.0185, .013)], 'Brass', 12)
+# The spout-tip ring sits square on the pipe's end, which leans 24 deg off vertical (a level ring stood clear of the
+# pipe on its low side). Lip 1.5 mm past the end, 12 mm tall, inner wall inside the pipe's skin.
+with xf((0, .126, -.014), rot=(math.degrees(math.atan2(.009, .020)), 0, 0)):
+    tip_r = .0175; tip_ri, tip_ri_top, tip_ro = .90 * tip_r, .85 * tip_r, tip_r + .0035
+    lathe('Hardware', (0, 0, 0), [(tip_ri, -.0015), (tip_ro - .0015, -.0015), (tip_ro, .0005), (tip_ro, .0085),
+          (tip_ro - .0015, .0105), (tip_ri_top, .0105)], 'Brass', 12, loop=True)
 # Forked hinge bracket that carries the lever pivot at y 0.20.
 for side in [-1, 1]:
     rbox('Hardware', C + Vector((side * .014, .198, 0)), (.006, .034, .022), 'Brass', .3)

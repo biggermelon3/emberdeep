@@ -7,7 +7,6 @@ namespace PhysicalAssembly.Editor
 {
     public static class SandboxPolishAuthoring
     {
-        [MenuItem("MetaHackthone/Sandbox/Configure palm menu and building boundary")]
         public static void ConfigureActive()
         {
             var course=Object.FindFirstObjectByType<DownhillCourse>();

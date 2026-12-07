@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace PhysicalAssembly
 {
-    [CreateAssetMenu(menuName="MetaHackthone/Gravity Garage 3D")]
+    [CreateAssetMenu(menuName="MetaHackathon/Gravity Garage 3D")]
     public sealed class GravityGarage3DLevelAsset : ScriptableObject
     {
         public string Title="Waterfall Valley";

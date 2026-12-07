@@ -18,10 +18,9 @@ namespace FireRescue
         readonly EmberdeepFistHammer hammer=new();
         readonly EmberdeepPumpRhythm rhythm=new();
         EmberdeepWaterAudio waterAudio;
-        readonly List<EmberdeepPalmAimVfx.Crown> aimCrowns=new();
         float gemDisplay=-1,gemPulse;
         int magicRenderFrame=-1;
-        bool waterLeft=true;
+        bool waterLeft=false; // EmberdeepWaterHand: right by default
         // Desktop has no hand: the gem sits low-left in view, beside the palm-water origin.
         static readonly Vector3 DesktopGemLocal=new(-.165f,-.112f,.42f), DesktopPalmLocal=new(-.12f,-.14f,.30f);
         public bool MagicSpraying {get;private set;}
@@ -64,9 +63,12 @@ namespace FireRescue
             float side=EmberdeepWaterTuning.PumpSide(waterLeft);
             // A real fist strikes it: on a Tilted board it stays world-upright where the flat board puts it (the upright
             // frame, FireRescueGame.Placement.cs); flat, that frame is the arena itself.
-            // Height follows the play-area height option in part (EmberdeepBoardLayout.PumpHeightFor); the legacy board has none.
-            float height=EmberdeepBoardLayout.PumpHeightFor(Run!=null && Run.CompactBoard?EmberdeepPlayArea.Height:EmberdeepPlayArea.DefaultHeight);
-            var local=new Vector3(side*EmberdeepWaterTuning.PumpSideX,height,EmberdeepWaterTuning.PumpForward);
+            // Height follows the play-area height option in part (EmberdeepBoardLayout.PumpHeightFor); the distance option does
+            // not move it off its spot ahead of the eye (PumpForwardFor, 2026-12-05). The legacy board has neither.
+            bool compact=Run!=null && Run.CompactBoard;
+            float height=EmberdeepBoardLayout.PumpHeightFor(compact?EmberdeepPlayArea.Height:EmberdeepPlayArea.DefaultHeight);
+            float forward=compact?EmberdeepBoardLayout.PumpForwardFor(EmberdeepPlayArea.Distance):EmberdeepWaterTuning.PumpForward;
+            var local=new Vector3(side*EmberdeepWaterTuning.PumpSideX,height,forward);
             bool tilted=BoardTilt!=0;
             pumpView.transform.position=tilted?UprightPoint(local):Arena.TransformPoint(local);
             pumpView.SetSide(EmberdeepWaterTuning.PumpLeft(waterLeft),tilted?UprightRotation:Arena.rotation);
@@ -96,6 +98,14 @@ namespace FireRescue
             if(keys.f9Key.wasPressedThisFrame){EmberdeepWaterTuning.RhythmEnabled=!EmberdeepWaterTuning.RhythmEnabled;rhythm.Reset();}
 #endif
         }
+        internal static bool? ControllerWater(CloudGarden.Integration.MetaShadowPlayer hands,bool left,ref FireToolManipulation.Hand water)
+        {
+            if (!hands.ReadController(left,out var pad)) return null;
+            // The palm gesture aims along local up. Rotate just this copy so the controller aims along its pointer.
+            water.GripRotation=pad.AimPose.rotation*Quaternion.Euler(90,0,0);
+            water.Contact=pad.Tip;
+            return pad.TriggerHeld;
+        }
         void ReadMagicHands(float dt)
         {
             SyncWaterHand();
@@ -103,11 +113,12 @@ namespace FireRescue
             bool free=!ShopOpen && !QuitConfirmationOpen && !QuitRequested && !RimBlocksPlay && !Run.Supply.Locked && !refill.OwnsControl
                 && !ToolOwnsHand(0) && !ToolOwnsHand(1) && !sheepInteraction.OwnsHand(0) && !sheepInteraction.OwnsHand(1) && Run.Phase==FirePhase.Fighting && !SpellBusy
                 && HandSeen(waterLeft) && !PieceBlocksWater(WaterHand); // a hand carrying or just releasing a piece never sprays (towers)
-            bool open=hands.UsesPortableGrip?hands.IsPortablePalmOpen(waterLeft):EmberdeepHandGrasp.IsOpenPalm(hands.TrackedHand(waterLeft));
+            bool open=EmberdeepHandGrasp.Open(hands,waterLeft);
             int mask=0;if(HandSeen(!waterLeft))for(int i=0;i<5;i++)if(hands.TryReadFingertip(!waterLeft,i,out magicTouchTips[i]))mask|=1<<i;
-            assistPrevious=palmMagic.AssistTree;assistPass=-1;
-            palmMagic.Sample(toolHands[WaterHand],magicTouchTips,mask,open,free,Arena,Run.MagicRange,dt,PalmAssist);
-            jet.MagicPass=assistPass; // a root aim's stream flies through its tree's own sphere (EmberdeepPalmAim.RootPass)
+            var waterHand=toolHands[WaterHand];
+            bool? cast=ControllerWater(hands,waterLeft,ref waterHand);
+            palmMagic.Ground=Run.Board;
+            palmMagic.Sample(waterHand,magicTouchTips,mask,open,free && !(cast.HasValue && interfacePhysicalBlocked[WaterHand]),Arena,Run.MagicRange,dt,cast);
             if(palmMagic.Casting)introStarted=true;
             LogPalmEdges(toolHands[WaterHand].Closure,mask);
         }
@@ -138,7 +149,7 @@ namespace FireRescue
         {
             var hand=toolHands[index];
             bool free=hand.Usable && !sheepInteraction.OwnsHand(index) && !interfacePhysicalBlocked[index] && !SpellOwnsHand(index);
-            return new EmberdeepFistHammer.Hand(free,hand.Contact,hand.Closure);
+            return EmberdeepFistHammer.Hand.Of(hand,free); // fist or flat-hand slap
         }
         // Synthetic hand samples (tests, simulator scripts) use the same strike rules as tracking.
         public bool SamplePumpHands(EmberdeepFistHammer.Hand left,EmberdeepFistHammer.Hand right,float dt)
@@ -205,11 +216,15 @@ namespace FireRescue
             // Water still flying from the spout is shown when it lands, not when the strike lands.
             float inFlight=pumpView?pumpView.InFlightUnits/Mathf.Max(1,Run.MagicCapacity):0;
             float target=Mathf.Clamp01(Run.GemFill01-inFlight);
-            if(gemDisplay<0)gemDisplay=target;
+            // Outside a fight the gem only changes by being filled whole (the clear, an upgrade, a level start): show it at
+            // once, with no fill tone (owner 2026-11-28: the tone after a saved forest confused players).
+            bool settled=Run.GemMode && Run.Phase!=FirePhase.Fighting;
+            if(gemDisplay<0 || settled)gemDisplay=target;
+            if(settled && waterAudio)waterAudio.ResetFill();
             bool rising=target>gemDisplay+.002f;
             gemDisplay=Mathf.MoveTowards(gemDisplay,target,dt*(rising?1.4f:2.5f));
             gemPulse=Mathf.MoveTowards(gemPulse,0,dt*3);
-            float flow=MagicSpraying?-1:rising?1:Run.GemPassiveRefilling?.45f:0;
+            float flow=MagicSpraying || FanSpraying?-1:rising?1:Run.GemPassiveRefilling?.45f:0;
             bool trying=live && (Player.IsXR?palmMagic.Casting:Keyboard.current!=null && Keyboard.current.spaceKey.isPressed);
             GemSputtering=trying && Run.GemMode && Run.GemEmpty;
             manaCrystal.SetState(gemDisplay,flow,Run.GemMode && gemDisplay<.01f && Run.GemEmpty,gemPulse);
@@ -231,90 +246,110 @@ namespace FireRescue
         {
             var camera=Player.ViewCamera;
             bool clear=live && !SpellBusy && !fan.Ready && Arena;
-            bool aiming;Vector3 origin,target;int assisted=-1;
-            if(Player.IsXR){aiming=clear && palmMagic.Aiming;origin=palmMagic.Origin;target=palmMagic.Target;assisted=palmMagic.AssistTree;}
+            bool aiming;Vector3 origin,target;
+            if(Player.IsXR){aiming=clear && palmMagic.Aiming;origin=palmMagic.Origin;target=palmMagic.Target;}
             else
             {
                 aiming=clear && Run.GemMode && !grip.Held && !interfaceHovered && Mouse.current!=null;
                 origin=camera.transform.TransformPoint(DesktopPalmLocal);
-                target=aiming?WaterJet.MouseTarget(camera.ScreenPointToRay(Mouse.current.position.ReadValue()),Arena,waterTargets):origin;
+                target=aiming?WaterJet.MouseGround(camera.ScreenPointToRay(Mouse.current.position.ReadValue()),Arena,Run.Board):origin;
             }
             if(!aiming){palmMotes.Hide();return;}
-            var shot=SolvePalmShot(origin,target,aimReach,aimSheep);SetAssist(ref shot,assisted);LastPalmShot=shot;
-            aimCrowns.Clear();
-            foreach(int i in aimReach)
-                aimCrowns.Add(new EmberdeepPalmAimVfx.Crown{Center=Arena.TransformPoint(Run.Trees[i].Position+Vector3.up*(EmberdeepWaterTuning.CrownRingHeight-.7f)),
-                    Radius=EmberdeepWaterTuning.CrownRingRadius*FireMiniature.Scale*(1+(i%4)*.08f),Burning=Run.Trees[i].State==TreeState.Burning});
-            // A ring round each burning sheep the predicted splash puts out (the same FireRun.WaterReachesSheep rule).
-            foreach(int i in aimSheep)
-                aimCrowns.Add(new EmberdeepPalmAimVfx.Crown{Center=Arena.TransformPoint(Run.Animals[i].Position+Vector3.up*SheepRingHeight),
-                    Radius=SheepRingRadius*FireMiniature.Scale,Burning=true});
-            palmMotes.ShowAim(true,origin,shot.Velocity,Run.MagicRange,shot.Hit,shot.Impact,shot.Normal,camera,!Run.GemEmpty,MagicSpraying,dt,aimCrowns,aimCrowns.Count,Arena.up);
+            var shot=SolvePalmShot(origin,target,aimReach,aimSheep);LastPalmShot=shot;
+            // Owner 2026-12-03 (item 5): no aim rings round trees or sheep. Owner 2026-12-05 (round 2, item 18): no splash circle
+            // either; a ground mark on the tile under each tree and burning sheep this shot waters (the spray's own list), with
+            // the arc and the landing marker. The forecast ember ring over the next tree to catch is EmberdeepTreeReadout's.
+            BuildAimMarks();
+            palmMotes.ShowAim(true,origin,shot.Velocity,Run.MagicRange,shot.Hit,shot.Impact,shot.Normal,camera,!Run.GemEmpty,MagicSpraying,dt,Arena.up,aimMarks);
+        }
+        // The shot's ground marks: one per tile under the trees (aimReach) and burning sheep (aimSheep) SolvePalmShot lists, each
+        // tile once, on the tile's top; off the board (legacy, no tiles) right under the target, a tile's size.
+        readonly List<EmberdeepPalmAimVfx.GroundMark> aimMarks=new();readonly HashSet<int> aimMarkTiles=new();
+        public IReadOnlyList<EmberdeepPalmAimVfx.GroundMark> AimMarks=>aimMarks;
+        // Tests: the live aim's list (SolvePalmShot): trees and burning sheep the shot waters.
+        public IReadOnlyList<int> AimTrees=>aimReach;
+        public IReadOnlyList<int> AimSheep=>aimSheep;
+        void BuildAimMarks()
+        {
+            aimMarks.Clear();aimMarkTiles.Clear();
+            foreach(int i in aimReach)if(i<Run.Trees.Length)AddAimMark(Run.Trees[i].Position);
+            foreach(int i in aimSheep)if(i<Run.Animals.Length)AddAimMark(Run.Animals[i].Position);
+        }
+        void AddAimMark(Vector3 local)
+        {
+            var board=Run.Board;int tile=board.TileAt(local.x,local.z);Vector3 ground;
+            if(tile>=0)
+            {
+                if(!aimMarkTiles.Add(tile))return;
+                var t=board.Tiles[tile];ground=new Vector3(t.Position.x,t.Lift+EmberdeepHexTileView.TopOf(t.Kind,t.Border),t.Position.z);
+            }
+            else ground=new Vector3(local.x,Run.GroundAt(local.x,local.z),local.z);
+            float r=EmberdeepBoardLayout.HexRadius*EmberdeepPalmAimVfx.MarkTileShare;
+            aimMarks.Add(new EmberdeepPalmAimVfx.GroundMark{Center=Arena.TransformPoint(ground),Right=Arena.TransformVector(Vector3.right*r),Forward=Arena.TransformVector(Vector3.forward*r)});
         }
         // Palm water flight speed (m/s). The spray in FireRescueGame.cs launches with the same WaterJet.AimVelocity call.
         public const float PalmWaterSpeed=2.8f;
         public struct PalmShot
         {
             public bool Aiming,Hit;public Vector3 Origin,Target,Velocity,Impact,Normal;
-            public int ImpactTarget; // waterTargets index the water hits first (-1: the board), valid while Hit
-            public int AssistTree;   // the tree the aim snapped to (-1: none, see AssistSheep, or the plain ground ray)
-            public int AssistSheep;  // the burning sheep the aim snapped to (-1: none)
+            public int ImpactTarget; // waterTargets index the water lands on (-1: the board; a cabin or tower), valid while Hit
+            public int Crossed;      // water targets it flies through on the way (trees and sheep, any state)
         }
-        // Sheep rings: arena units over the sheep's ground point (mid-flame) and radius, x FireMiniature.Scale.
-        const float SheepRingHeight=.55f,SheepRingRadius=.5f;
-        readonly List<int> aimReach=new(),aimSheep=new();
-        void SetAssist(ref PalmShot shot,int target)
-        {
-            bool sheep=EmberdeepPalmAim.IsSheep(target,Run.Trees.Length,out int index);
-            shot.AssistTree=target>=0 && !sheep?target:-1;shot.AssistSheep=target>=0 && sheep?index:-1;
-        }
-        // One flight for the preview and the spray: the same velocity, the first surface WaterJet hits, and exactly the trees
-        // FireRun.ApplyWater changes from there (OnWaterImpact: palm water on a cabin waters only the cabin). Burnt and dug
-        // trees get no ring: water changes nothing on them. sheep: the burning sheep that splash puts out (ApplyAnimalWater).
+        readonly List<int> aimReach=new(),aimSheep=new(),shotCrossed=new();
+        // One flight for the preview and the spray (owner 2026-12-03): the same velocity and pass-through bodies as the jet's
+        // packets (WaterJet.Predict = Advance). The stream waters every tree and sheep it flies through on the way, then lands:
+        // on the board its splash waters every tree (FireRun.WaterReaches column) and sheep (WaterReachesSheep) in reach that
+        // it has not watered yet; on a cabin or a tower only that (OnWaterImpact). reached: the trees the stream waters, in
+        // index order (burnt and dug trees aside: water changes nothing on them); sheep: the burning sheep it puts out.
         PalmShot SolvePalmShot(Vector3 origin,Vector3 target,List<int> reached,List<int> sheep=null)
         {
-            var shot=new PalmShot{Aiming=true,Origin=origin,Target=target,ImpactTarget=-1,AssistTree=-1,AssistSheep=-1};
+            var shot=new PalmShot{Aiming=true,Origin=origin,Target=target,ImpactTarget=-1};
             shot.Velocity=WaterJet.AimVelocity(origin,target,PalmWaterSpeed);
-            shot.Hit=WaterJet.Predict(origin,shot.Velocity,Run.MagicRange,Arena,waterTargets,out var impact,assistPass); // the stream's MagicPass
             reached?.Clear();sheep?.Clear();
-            if(!shot.Hit)return shot;
-            shot.Impact=impact.Point;shot.Normal=impact.Normal;shot.ImpactTarget=impact.Tree;
-            bool prop=impact.Tree>=Run.Trees.Length && impact.Tree<Run.Trees.Length+Run.Props.Length;
-            if(prop)return shot;
-            var local=Arena.InverseTransformPoint(impact.Point);
-            if(reached!=null)for(int i=0;i<Run.Trees.Length;i++)
+            shot.Hit=WaterJet.Predict(origin,shot.Velocity,Run.MagicRange,Arena,waterTargets,out var impact,jet.Bodies,shotCrossed,Run.Board);
+            shot.Crossed=shotCrossed.Count;int sheepBase=Run.SheepTarget(0);
+            foreach(int t in shotCrossed)
             {
-                var tree=Run.Trees[i];if(tree.State==TreeState.Burnt || tree.State==TreeState.Cleared)continue;
-                if(FireRun.WaterReaches(tree,local,Run.MagicRadius,PalmAimRoots))reached.Add(i); // OnWaterImpact's PalmColumn rule
+                if(t<Run.Trees.Length){if(Waterable(Run.Trees[t]))reached?.Add(t);}
+                else if(t>=sheepBase && t-sheepBase<Run.Animals.Length && FireRun.CanDouseSheep(Run.Animals[t-sheepBase]))sheep?.Add(t-sheepBase);
             }
-            if(sheep!=null)for(int i=0;i<Run.Animals.Length;i++)
-                if(FireRun.CanDouseSheep(Run.Animals[i]) && FireRun.WaterReachesSheep(Run.Animals[i],local,Run.MagicRadius))sheep.Add(i);
+            if(shot.Hit)
+            {
+                shot.Impact=impact.Point;shot.Normal=impact.Normal;shot.ImpactTarget=impact.Tree;
+                bool prop=impact.Tree>=Run.Trees.Length && impact.Tree<sheepBase;
+                var local=Arena.InverseTransformPoint(impact.Point);
+                if(!prop && reached!=null)for(int i=0;i<Run.Trees.Length;i++)
+                    if(!impact.Watered.Has(i) && Waterable(Run.Trees[i]) && FireRun.WaterReaches(Run.Trees[i],local,Run.MagicRadius,true))reached.Add(i);
+                if(!prop && sheep!=null)for(int i=0;i<Run.Animals.Length;i++)
+                    if(!impact.Watered.Has(sheepBase+i) && FireRun.CanDouseSheep(Run.Animals[i]) && FireRun.WaterReachesSheep(Run.Animals[i],local,Run.MagicRadius))sheep.Add(i);
+            }
+            reached?.Sort();sheep?.Sort();
             return shot;
         }
+        static bool Waterable(FireRun.Tree tree)=>tree.State!=TreeState.Burnt && tree.State!=TreeState.Cleared;
         public PalmShot LastPalmShot {get;private set;}
         readonly EmberdeepPalmGesture previewGesture=new();
-        // Test/tool hook: what the live aim would do for this water-hand pose right now (same gesture, assist and flight as
-        // RenderAim and the spray). reached gets the trees the splash would water, sheep the burning sheep it puts out.
-        // False when the palm aims at nothing.
+        // Test/tool hook: what the live aim would do for this water-hand pose right now (same gesture, bodies and flight as
+        // RenderAim and the spray). reached gets the trees the stream would water (on the way and by its splash), sheep the
+        // burning sheep it puts out. False when the palm aims at nothing.
         public bool PreviewPalmShot(FireToolManipulation.Hand waterHand,List<int> reached,out PalmShot shot,List<int> sheep=null)
         {
-            shot=default;shot.ImpactTarget=shot.AssistTree=shot.AssistSheep=-1;reached?.Clear();sheep?.Clear();
+            shot=default;shot.ImpactTarget=-1;reached?.Clear();sheep?.Clear();
             if(!Arena || Run==null)return false;
-            UpdateTargets(); // the water spheres where the sim has the trees and sheep now (a caller may have moved them this frame)
-            previewGesture.Reset();assistPrevious=-1;
-            previewGesture.Sample(waterHand,null,0,true,true,Arena,Run.MagicRange,.02f,PalmAssist);
+            UpdateTargets(); // the water spheres and bodies where the sim has the trees and sheep now (a caller may have moved them)
+            previewGesture.Reset();previewGesture.Ground=Run.Board;
+            previewGesture.Sample(waterHand,null,0,true,true,Arena,Run.MagicRange,.02f);
             if(!previewGesture.Aiming)return false;
-            shot=SolvePalmShot(previewGesture.Origin,previewGesture.Target,reached,sheep);SetAssist(ref shot,previewGesture.AssistTree);
+            shot=SolvePalmShot(previewGesture.Origin,previewGesture.Target,reached,sheep);
             return true;
         }
+        // Test hook: the jet's live targets and bodies (UpdateTargets), to fly a packet exactly as the spray does.
+        public Vector3[] WaterTargets=>waterTargets;
+        public WaterJet.Body[] WaterBodies=>jet.Bodies;
 
-        // Aim assist (EmberdeepPalmAim): the palm ray against each tree's visible shape, then an arc that lands on that tree.
+        // The measured tree shapes (EmberdeepPalmAim): goddess water's pass-through bodies.
         readonly EmberdeepPalmAim palmAim=new();
         Transform palmAimGrove;
-        int assistPrevious=-1;
-        int assistPass=-1; // the water target the snapped arc flies through (root aim), -1 none: WaterJet.MagicPass
-        EmberdeepPalmGesture.AimAssist palmAssist;
-        EmberdeepPalmGesture.AimAssist PalmAssist=>palmAssist??=AssistPalm;
         public EmberdeepPalmAim PalmAim{get{EnsurePalmAim();return palmAim;}}
         void EnsurePalmAim()
         {
@@ -322,39 +357,41 @@ namespace FireRescue
             var roots=new Transform[trees.Count];for(int i=0;i<roots.Length;i++)roots[i]=trees[i].Root;
             palmAim.Build(Arena,roots);palmAimGrove=grove;
         }
-        // Off: the palm ray lands on the board plane as before headset test 2 (A/B and the harness's "before" pass).
-        public static bool PalmAimAssist=true;
-        // Off: burning sheep are no assist targets, as before headset test 3 (A/B and the sheep harness's "before" pass).
-        public static bool PalmAimSheep=true;
-        // Playtest 2026-11-22 "roots count". Off: as before (A/B and the harness's "before" pass): saved trees are assist
-        // targets and hide trees behind them, the arc aims at the tree's .7 point first, and palm water counts by distance to
-        // that point. On: saved trees are skipped (EmberdeepPalmAim.SkipSaved), the arc aims at the aimed height on the trunk
-        // column first (PickPoint), and palm hits count along the trunk column (FireRun.WaterReaches column).
-        public static bool PalmAimRoots=true;
-        // Palm water only (the jet's Magic Foam packets, FireRescueGame.cs): spells, tools, towers and the plane keep the point.
-        static bool PalmColumn(WaterJet.Impact hit)=>PalmAimRoots && hit.Magic && hit.Delivery==FireDelivery.Foam;
-        // A palm splash on the board (a root aim, RootPass) that reaches a burning tree is a hit on fire (OnWaterImpact: the
-        // sizzle, the palm lesson), as a hit on its sphere is.
-        bool PalmSplashReachesFire(WaterJet.Impact hit)
+        // UpdateTargets: the bodies goddess water flies through, laid out like the water targets.
+        void UpdateWaterBodies(){jet.Bodies=EmberdeepPalmAim.Fill(jet.Bodies,Run,Arena && grove?PalmAim:null);jet.Ground=Run.Board;}
+        // Goddess water (the palm's Foam and the Rain Fan, WaterJet.PassesThrough) counts along the tree's column
+        // (FireRun.WaterReaches column); spells, tools, towers and the plane keep the point.
+        static bool GoddessWater(WaterJet.Impact hit)=>WaterJet.PassesThrough(hit.Delivery,hit.Magic);
+        // A goddess splash on the board that reaches a burning tree or sheep it has not watered on the way is a hit on fire
+        // (OnWaterImpact: the sizzle, the palm lesson), as a hit on a sphere is.
+        bool GoddessSplashReachesFire(WaterJet.Impact hit)
         {
-            if(!PalmColumn(hit))return false;var local=Arena.InverseTransformPoint(hit.Point);
-            foreach(var tree in Run.Trees)if(tree.State==TreeState.Burning && FireRun.WaterReaches(tree,local,hit.Radius,true))return true;
+            if(!GoddessWater(hit))return false;var local=Arena.InverseTransformPoint(hit.Point);
+            for(int i=0;i<Run.Trees.Length;i++)
+                if(!hit.Watered.Has(i) && Run.Trees[i].State==TreeState.Burning && FireRun.WaterReaches(Run.Trees[i],local,hit.Radius,true))return true;
+            for(int i=0;i<Run.Animals.Length;i++)
+                if(!hit.Watered.Has(Run.SheepTarget(i)) && FireRun.CanDouseSheep(Run.Animals[i]) && FireRun.WaterReachesSheep(Run.Animals[i],local,hit.Radius))return true;
             return false;
         }
-        bool AssistPalm(Vector3 origin,Vector3 direction,float range,out Vector3 target,out int tree)
+        // Goddess water flying through a tree or a sheep on its way to the board (owner 2026-12-03): that target alone takes
+        // the packet's water (FireRun.ApplyPassingWater). Water through calm leaves and wool makes no sound or splash (the
+        // landing does); through fire it sizzles and steams, and counts as a hit on fire.
+        void OnWaterPassing(WaterJet.Impact hit)
         {
-            target=default;tree=-1;assistPass=-1;
-            if(!PalmAimAssist || !Arena || !grove || Run==null || Run.Trees.Length==0)return false;
-            EnsurePalmAim();
-            var view=Player?Player.ViewCamera:null;
-            palmAim.SkipSaved=PalmAimRoots;
-            tree=palmAim.Pick(Arena,origin,direction,range,Run.Trees,assistPrevious,view?view.transform.position:null,PalmAimSheep?Run.Animals:null);
-            if(tree<0)return false;
-            if(EmberdeepPalmAim.IsSheep(tree,Run.Trees.Length,out int sheep))
-                EmberdeepPalmAim.ArcTargetSheep(origin,Run.Animals[sheep],Arena,waterTargets,PalmWaterSpeed,Run.MagicRange,Run.MagicRadius,out target);
-            else EmberdeepPalmAim.ArcTarget(origin,Run.Trees[tree],PalmAimRoots?tree:-1,Arena,waterTargets,PalmWaterSpeed,Run.MagicRange,Run.MagicRadius,out target,
-                out assistPass,PalmAimRoots?palmAim.PickPoint:(Vector3?)null,PalmAimRoots);
-            return true;
+            int sheep=hit.Tree-Run.SheepTarget(0);
+            bool hot=(hit.Tree>=0 && hit.Tree<Run.Trees.Length && Run.Trees[hit.Tree].State==TreeState.Burning)
+                || (sheep>=0 && sheep<Run.Animals.Length && FireRun.CanDouseSheep(Run.Animals[sheep]));
+            Run.ApplyPassingWater(hit.Tree,hit.Amount,hit.Wetness);
+            if(!hot)return;
+            LearnFireHit(hit);
+            Effects.Impact(hit,true);Feedback.Impact(true);
+        }
+        void LearnFireHit(WaterJet.Impact hit)
+        {
+            if(!hit.Magic)Run.LearnWeapon(Run.Equipped);
+            else if(hit.Delivery==FireDelivery.Foam)Run.CompletePalmTutorial();
+            // The orb is the only charged spell cast with a soaking splash.
+            else Run.Learn(hit.Delivery==FireDelivery.Fan?EmberdeepInteractionDemo.Action.Fan:hit.Wetness>=1.5f?EmberdeepInteractionDemo.Action.Orb:EmberdeepInteractionDemo.Action.Bolt);
         }
         void ConfigurePalmLesson()
         {

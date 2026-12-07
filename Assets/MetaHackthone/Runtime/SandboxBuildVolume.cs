@@ -1,45 +1,78 @@
-using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace PhysicalAssembly
 {
-    [RequireComponent(typeof(BuildingArea))]
+    [ExecuteAlways, RequireComponent(typeof(BuildingArea))]
     public sealed class SandboxBuildVolume : MonoBehaviour
     {
-        public Color Color=new(.05f,.9f,1,.5f);
-        [Range(.01f,.25f)] public float BandFraction=.04f;
-        Mesh mesh; Material material; MeshRenderer visual;
-        public void SetVisible(bool value) { if(visual) visual.enabled=value; }
+        public const string ArtworkResource="SandboxBuildingBoundary";
+        [Tooltip("Beautiful Corner artwork fitted to this building boundary. Resize the BuildingArea Size to change its extent.")]
+        public Transform Artwork;
+        public Renderer Tabletop;
+        [Tooltip("Show the lightweight range edges while building. Off: only the lower perimeter is drawn; the boundary still limits where parts can go.")]
+        public bool ShowWalls=true;
+        Renderer[] renderers;
+        bool[] authoredVisibility;
+        bool AuthoredObjects => GetComponentInParent<SandboxFactoryLevel>(true) is SandboxFactoryLevel level && level.AuthoredObjects;
+        Transform cachedArtwork;
+        bool visible=true;
+        bool stateApplied, appliedVisible, appliedWalls;
+
+        void OnEnable()
+        {
+            if(Application.isPlaying) Rebuild();
+            else FitArtwork();
+        }
+        void LateUpdate() => FitArtwork();
+
         public void Rebuild()
         {
-            if(mesh) Destroy(mesh);
-            var area=GetComponent<BuildingArea>(); var vertices=new List<Vector3>(); var colors=new List<Color>(); var indices=new List<int>();
-            void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,float outer,float inner) {
-                int n=vertices.Count; vertices.AddRange(new[]{a,b,c,d});
-                colors.Add(new Color(Color.r,Color.g,Color.b,outer)); colors.Add(new Color(Color.r,Color.g,Color.b,outer));
-                colors.Add(new Color(Color.r,Color.g,Color.b,inner)); colors.Add(new Color(Color.r,Color.g,Color.b,inner));
-                indices.AddRange(new[]{n,n+1,n+2,n,n+2,n+3});
+            if(AuthoredObjects) { CacheRenderers(); stateApplied=false; SetVisible(visible); return; }
+            // Old scenes may still contain the generated boundary-band renderer.
+            // It must never render together with the replacement artwork.
+            var legacy=GetComponent<MeshRenderer>();
+            if(legacy) legacy.enabled=false;
+            if(!Artwork) {
+                var prefab=Resources.Load<GameObject>(ArtworkResource);
+                if(!prefab) { Debug.LogError("Sandbox building boundary artwork is missing.",this); return; }
+                Artwork=Instantiate(prefab,transform,false).transform;
+                Artwork.name="Beautiful Corner glowing workbench";
             }
-            // Four trapezoids per face leave the entire centre absent, not merely alpha zero.
-            for(int axis=0;axis<3;axis++) for(int sign=-1;sign<=1;sign+=2) {
-                var normal=Vector3.zero; normal[axis]=area.Size[axis]*.5f*sign;
-                var u=Vector3.zero; u[(axis+1)%3]=area.Size[(axis+1)%3]*.5f;
-                var v=Vector3.zero; v[(axis+2)%3]=area.Size[(axis+2)%3]*.5f;
-                var corners=new[]{normal-u-v,normal+u-v,normal+u+v,normal-u+v};
-                for(int edge=0;edge<4;edge++) {
-                    var a=corners[edge]; var b=corners[(edge+1)%4];
-                    var aa=Vector3.Lerp(a,normal,.008f); var bb=Vector3.Lerp(b,normal,.008f);
-                    Quad(a,b,bb,aa,.85f,Color.a);
-                    Quad(aa,bb,Vector3.Lerp(b,normal,BandFraction*2),Vector3.Lerp(a,normal,BandFraction*2),Color.a,0);
-                }
-            }
-            mesh=new Mesh {name="Hollow sandbox boundary bands"}; mesh.SetVertices(vertices); mesh.SetColors(colors); mesh.SetTriangles(indices,0); mesh.RecalculateBounds();
-            var filter=GetComponent<MeshFilter>(); if(!filter) filter=gameObject.AddComponent<MeshFilter>(); filter.sharedMesh=mesh;
-            visual=GetComponent<MeshRenderer>(); if(!visual) visual=gameObject.AddComponent<MeshRenderer>();
-            if(!material) material=new Material(Resources.Load<Shader>("SandboxBoundary"));
-            visual.sharedMaterial=material; visual.shadowCastingMode=ShadowCastingMode.Off; visual.receiveShadows=false;
+            FitArtwork(); CacheRenderers(); stateApplied=false; SetVisible(visible);
         }
-        void OnDestroy() { if(mesh) Destroy(mesh); if(material) Destroy(material); }
+        public void FitArtwork()
+        {
+            if(AuthoredObjects) return;
+            if(!Artwork) return;
+            var size=GetComponent<BuildingArea>().Size;
+            if(Artwork.localPosition!=Vector3.zero) Artwork.localPosition=Vector3.zero;
+            if(Artwork.localRotation!=Quaternion.identity) Artwork.localRotation=Quaternion.identity;
+            if(Artwork.localScale!=size) Artwork.localScale=size;
+        }
+        void CacheRenderers()
+        {
+            if(cachedArtwork==Artwork && renderers!=null) return;
+            cachedArtwork=Artwork;
+            stateApplied=false;
+            renderers=Artwork?Artwork.GetComponentsInChildren<Renderer>(true):System.Array.Empty<Renderer>();
+            authoredVisibility=new bool[renderers.Length];
+            for(int i=0;i<renderers.Length;i++) authoredVisibility[i]=renderers[i].enabled;
+            if(!Tabletop && Artwork) {
+                var surface=Artwork.Find("Assembly tabletop - shared footprint");
+                if(surface) Tabletop=surface.GetComponent<Renderer>();
+            }
+        }
+        public void SetVisible(bool value)
+        {
+            visible=value; CacheRenderers();
+            if(stateApplied && appliedVisible==value && appliedWalls==ShowWalls)return;
+            // Keep the lower perimeter during a run. The upper range edges
+            // return when building resumes; no transparent wall faces are drawn.
+            for(int i=0;i<renderers.Length;i++) {
+                var renderer=renderers[i];
+                if(renderer) renderer.enabled=(!AuthoredObjects || authoredVisibility[i]) && (renderer==Tabletop || (value && ShowWalls));
+            }
+            appliedVisible=value; appliedWalls=ShowWalls; stateApplied=true;
+        }
     }
 }

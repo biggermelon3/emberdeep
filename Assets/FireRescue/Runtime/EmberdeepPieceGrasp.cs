@@ -8,21 +8,32 @@ namespace FireRescue
     // (4.5 cm wide) only came up with the palm pushed inside it. Everything is now measured to each piece's VISIBLE box
     // (EmberdeepPieceView.GraspBox; signed, so the box a point is deepest inside wins):
     // - Pinch: thumb and index tips closing (under PinchClose after being over PinchArm) with their midpoint within
-    //   PinchReach of the box. Held until the tips part past PinchRelease, unless the hand has closed into a fist.
+    //   PinchReach of the box. Held until the tips part past PieceRelease, unless the hand has closed into a fist
+    //   (closure over FistGuard).
     // - Grab: the hand closing (closure from under Arm, opened within ApproachReach of a piece, to over Close for Dwell)
     //   with the palm centre or any fingertip within GrabReach of the box. A pointing hand (index out, the others in) is
-    //   never a grab: that is the excavator's draw. Held until the hand opens (closure under Open).
+    //   never a grab. Held until the hand opens (closure under Open).
     // - Hover: what a pinch or a close would take right now, for the view's highlight. A pinch or close takes exactly it.
     // - One piece per hand; a held piece is no candidate for the other hand; tracking lost for LostSeconds drops it.
+    // - Sticky pieces (owner playtest 2026-12-05, item 10): a hand that just let a piece go never takes THAT piece again
+    //   until its palm has moved RetakeMove from where it let go or RetakeSeconds have passed (it re-armed at once and
+    //   picked the tower straight back up: the drop felt stuck). The release thresholds came in too: the pinch's 3 ->
+    //   2.5 cm (PieceRelease) with the fist guard at .7 (was the grab's .42: curled fingers of a relaxed pinch read as a fist and the
+    //   tower stuck), Open .20 -> .28 (a grab let go only with a flat hand).
     // - Rival: a per-hand distance set by the caller (a sheep the same hand could grab): only nearer pieces count.
     // World space (metres) throughout. Pure logic: the game supplies boxes and hands each frame and acts on Grabbed/Released.
     public sealed class EmberdeepPieceGrasp
     {
         public const float PinchReach=.03f,GrabReach=.05f,ApproachReach=.12f;
-        // Pinch spans (m). A relaxed re-pinch opens to ~3 cm (HI's device notes, EmberdeepPinchClick), so arming and letting go
-        // both sit there: 1 cm over the close, ~3x tip jitter.
-        public const float PinchArm=.03f,PinchClose=.02f,PinchRelease=.03f;
-        public const float Close=.42f,Open=.20f,Arm=.30f,Dwell=.05f,LostSeconds=.35f,PointSpread=.035f;
+        // Pinch spans (m). A relaxed re-pinch opens to ~3 cm (HI's device notes, EmberdeepPinchClick), so arming sits there
+        // (1 cm over the close, ~3x tip jitter); a piece is let go a little sooner, at PieceRelease 2.5 cm (item 10).
+        // PinchRelease (3 cm, the pieces' until item 10) is still the sheep's pinch release (EmberdeepSheepInteraction).
+        public const float PinchArm=.03f,PinchClose=.02f,PinchRelease=.03f,PieceRelease=.025f;
+        // A pinch is kept through parted tips only by a real fist (closure over FistGuard), not by curled fingers.
+        public const float FistGuard=.7f;
+        public const float Close=.42f,Open=.28f,Arm=.30f,Dwell=.05f,LostSeconds=.35f,PointSpread=.035f;
+        // After letting a piece go: no re-take of that piece by that hand until the palm moved this far (m) or this long (s).
+        public const float RetakeMove=.06f,RetakeSeconds=.4f;
         // The farthest a hand point can be from a piece's box and still take it (any rule). GrabRadius: the old name, kept
         // for the pump keep-out and its tests (the game also blocks a hand inside the pump's strike zone, FireRescueGame.Pieces).
         public const float Reach=GrabReach,GrabRadius=GrabReach;
@@ -54,7 +65,7 @@ namespace FireRescue
                 if(!HasTip(0) || !HasTip(1))return;
                 PinchValid=PinchPointValid=true;Pinch=Vector3.Distance(Thumb,Index);PinchPoint=(Thumb+Index)*.5f;
             }
-            // Index out while the middle finger is in: a point (the excavator draw), never a grab.
+            // Index out while the middle finger is in: a point (a poke, the ray), never a grab.
             public bool Pointing=>HasTip(1) && HasTip(2) && Vector3.Distance(Index,Palm)-Vector3.Distance(Middle,Palm)>PointSpread;
             public static Hand From(FireToolManipulation.Hand h)=>new Hand{Valid=h.Usable,Palm=h.Contact,Closure=h.Closure};
         }
@@ -89,6 +100,9 @@ namespace FireRescue
         readonly bool[] grabArmed=new bool[2],pinchArmed=new bool[2];
         readonly float[] dwell=new float[2],lost=new float[2],pinchLost=new float[2],hoverDistance={float.PositiveInfinity,float.PositiveInfinity};
         readonly Vector3[] anchor=new Vector3[2],grabAnchor=new Vector3[2],pinchFromPalm=new Vector3[2];
+        // The piece each hand last let go, where its palm was then and when (clock), for the re-take guard.
+        readonly int[] dropped={-1,-1};readonly Vector3[] droppedAt=new Vector3[2];readonly float[] droppedWhen=new float[2];
+        float clock;
         // This frame's events, one per hand (-1 = none).
         public readonly int[] Grabbed={-1,-1},Released={-1,-1};
         // Set by the caller before Step: a rival target this close (m) to the hand wins over any farther piece.
@@ -106,12 +120,14 @@ namespace FireRescue
         public Vector3 Anchor(int hand)=>anchor[hand];
         // The anchor at the moment it was taken.
         public Vector3 GrabAnchor(int hand)=>grabAnchor[hand];
+        // The piece this hand let go of and may not take again yet (RetakeMove / RetakeSeconds), or -1.
+        public int RetakeBlocked(int hand)=>dropped[hand];
 
         public void Reset()
         {
             for(int h=0;h<2;h++)
             {
-                held[h]=hover[h]=dwellOn[h]=Grabbed[h]=Released[h]=-1;mode[h]=Mode.None;grabArmed[h]=pinchArmed[h]=false;
+                held[h]=hover[h]=dwellOn[h]=Grabbed[h]=Released[h]=dropped[h]=-1;mode[h]=Mode.None;grabArmed[h]=pinchArmed[h]=false;
                 dwell[h]=lost[h]=pinchLost[h]=0;hoverDistance[h]=Rival[h]=float.PositiveInfinity;
             }
         }
@@ -124,7 +140,7 @@ namespace FireRescue
         public void Step(Hand left,Hand right,IReadOnlyList<Candidate> candidates,float dt,bool leftBlocked=false,bool rightBlocked=false)
         {
             Grabbed[0]=Grabbed[1]=Released[0]=Released[1]=-1;
-            if(!float.IsFinite(dt) || dt<0)dt=0;dt=Mathf.Min(dt,.1f);
+            if(!float.IsFinite(dt) || dt<0)dt=0;dt=Mathf.Min(dt,.1f);clock+=dt;
             for(int hand=0;hand<2;hand++)
             {
                 var h=hand==0?left:right;bool blocked=hand==0?leftBlocked:rightBlocked;
@@ -144,20 +160,21 @@ namespace FireRescue
                 if(h.PinchPointValid)pinchFromPalm[hand]=h.PinchPoint-h.Palm;
                 anchor[hand]=h.PinchPointValid?h.PinchPoint:h.Palm+pinchFromPalm[hand];
                 // Parting the tips lets go, unless the hand has closed into a fist around it meanwhile.
-                if(h.PinchValid){pinchLost[hand]=0;open=h.Pinch>PinchRelease && h.Closure<Close;}
+                if(h.PinchValid){pinchLost[hand]=0;open=h.Pinch>PieceRelease && h.Closure<FistGuard;}
                 else{pinchLost[hand]+=dt;open=pinchLost[hand]>LostSeconds && h.Closure<Open;}
             }
             else
             {
                 anchor[hand]=h.Palm;
                 // A grabbing hand that eases into a pinch keeps it.
-                open=h.Closure<Open && !(h.PinchValid && h.Pinch<PinchRelease);
+                open=h.Closure<Open && !(h.PinchValid && h.Pinch<PieceRelease);
             }
             if(open)Release(hand,h);
         }
         void Release(int hand,in Hand h)
         {
             Released[hand]=held[hand];held[hand]=-1;mode[hand]=Mode.None;lost[hand]=pinchLost[hand]=dwell[hand]=0;dwellOn[hand]=-1;
+            dropped[hand]=Released[hand];droppedAt[hand]=h.Usable?h.Palm:anchor[hand];droppedWhen[hand]=clock;
             pinchArmed[hand]=h.Usable && h.PinchValid && h.Pinch>PinchArm;grabArmed[hand]=h.Usable && h.Closure<Arm;
         }
         void StepFree(int hand,in Hand h,IReadOnlyList<Candidate> candidates,float dt)
@@ -166,10 +183,12 @@ namespace FireRescue
             if(h.PinchValid && h.Pinch>PinchArm)pinchArmed[hand]=true;
             else if(!h.PinchValid)pinchArmed[hand]=false; // never a stale arm firing when the tips come back closed
             bool pointing=h.Pointing;float rival=float.IsNaN(Rival[hand])?float.PositiveInfinity:Rival[hand];
+            // The re-take guard lifts once the hand has moved away or the moment has passed.
+            if(dropped[hand]>=0 && (clock-droppedWhen[hand]>=RetakeSeconds || (h.Palm-droppedAt[hand]).sqrMagnitude>=RetakeMove*RetakeMove))dropped[hand]=-1;
             int best=-1;float bestScore=float.PositiveInfinity,bestGrab=float.PositiveInfinity,bestPinch=float.PositiveInfinity,near=float.PositiveInfinity;
             if(candidates!=null)for(int i=0;i<candidates.Count;i++)
             {
-                var c=candidates[i];if(Holding(c.Id))continue;
+                var c=candidates[i];if(Holding(c.Id) || c.Id==dropped[hand])continue;
                 float grab=c.Distance(h.Palm);
                 for(int f=0;f<5;f++)if(h.HasTip(f))grab=Mathf.Min(grab,c.Distance(h.Tip(f)));
                 near=Mathf.Min(near,grab);

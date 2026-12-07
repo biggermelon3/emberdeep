@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Linq;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
@@ -14,11 +15,13 @@ namespace PhysicalAssembly
             CoreUtils.Destroy(material);
             var shader=Resources.Load<Shader>("SandboxStencilOutline");
             if(shader) material=CoreUtils.CreateEngineMaterial(shader);
-            pass=new OutlinePass {renderPassEvent=RenderPassEvent.AfterRenderingOpaques};
+            // Water is transparent and does not write depth. Composite the outline
+            // after it, retaining depth testing against opaque scene geometry.
+            pass=new OutlinePass {renderPassEvent=RenderPassEvent.AfterRenderingTransparents};
         }
         public override void AddRenderPasses(ScriptableRenderer renderer,ref RenderingData renderingData)
         {
-            if(!material || SandboxPartHighlights.Draws.Count==0 || renderingData.cameraData.cameraType==CameraType.Preview) return;
+            if(!material || (SandboxPartHighlights.Draws.Count==0 && SandboxRewardHandOutline.Draws.Count==0 && SandboxRewardPresentation.Draws.Count==0) || renderingData.cameraData.cameraType==CameraType.Preview) return;
             pass.Material=material; renderer.EnqueuePass(pass);
         }
         protected override void Dispose(bool disposing) { CoreUtils.Destroy(material); }
@@ -31,7 +34,7 @@ namespace PhysicalAssembly
                 var resources=frame.Get<UniversalResourceData>();
                 var camera=frame.Get<UniversalCameraData>();
                 using(var builder=graph.AddRasterRenderPass<Data>("Sandbox stencil outlines",out var data)) {
-                    data.material=Material; data.draws=SandboxPartHighlights.Draws.ToArray();
+                    data.material=Material; data.draws=SandboxPartHighlights.Draws.Concat(SandboxRewardHandOutline.Draws).Concat(SandboxRewardPresentation.Draws).ToArray();
                     builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);
                     builder.SetRenderAttachmentDepth(resources.activeDepthTexture,AccessFlags.ReadWrite);
                     if(camera.xr.enabled) {

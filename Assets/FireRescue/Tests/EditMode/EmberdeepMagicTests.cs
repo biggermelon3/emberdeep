@@ -28,7 +28,7 @@ namespace FireRescue.Tests
         [Test] public void GemUsesItsOwnBudgetPausesAndIgnoresTheToolSupply()
         {
             var run=new FireRun(true);run.StartStage();float amount=0;
-            for(int i=0;i<30;i++)amount+=run.TickMagic(.1f,true,true);
+            for(int i=0;i<60;i++)amount+=run.TickMagic(.1f,true,true); // gem 60 (owner 2026-11-28)
             Assert.AreEqual(0,run.MagicWater);Assert.AreEqual(EmberdeepWaterTuning.GemCapacity,run.MagicConsumed,.001f);Assert.AreEqual(45*EmberdeepWaterTuning.GemCapacity/14f,amount,.001f);
             Assert.AreEqual(60,run.Water);Assert.AreEqual(0,run.SuppliedWater);
             run.TickMagic(20,false,false);run.TickMagic(float.NaN,false,true);Assert.AreEqual(0,run.MagicWater);
@@ -50,9 +50,11 @@ namespace FireRescue.Tests
             var run=new FireRun(true);run.StartStage();Assert.False(run.BuyMagicUpgrade());
             run.ApplyWater(run.Trees[0].Position,100,100);run.EvacuateSafeAnimals();
             Assert.True(run.CanUpgradeMagic);int coins=run.Coins,cost=run.MagicUpgradeCost;
-            // Intent changed (LoopSpec §3.4): gem 40, +20 per upgrade (was mana 30, +20).
+            // Intent changed (LoopSpec §3.4): gem 40, +20 per upgrade (was mana 30, +20); owner 2026-11-28: gem 60.
             Assert.True(run.BuyMagicUpgrade());Assert.AreEqual(coins-cost,run.Coins);Assert.AreEqual((EmberdeepWaterTuning.GemCapacity+EmberdeepWaterTuning.GemCapacityPerLevel),run.MagicCapacity);
-            Assert.AreEqual(EmberdeepWaterTuning.GemCapacity,run.MagicWater,"Purchasing capacity does not refill magic");
+            // Intent changed (owner 2026-11-28): a saved forest fills the gem, and a bigger gem bought after it comes full
+            // too (no refill after the clear: the fill tone confused players).
+            Assert.AreEqual(run.MagicCapacity,run.MagicWater,"Purchasing capacity comes full");
             run.StartStage();Assert.AreEqual((EmberdeepWaterTuning.GemCapacity+EmberdeepWaterTuning.GemCapacityPerLevel),run.MagicWater);run.TickMagic(.1f,true,true);run.RetryStage();Assert.AreEqual(1,run.MagicLevel);Assert.AreEqual((EmberdeepWaterTuning.GemCapacity+EmberdeepWaterTuning.GemCapacityPerLevel),run.MagicWater);
             run.Restart();Assert.AreEqual(0,run.MagicLevel);Assert.AreEqual(EmberdeepWaterTuning.GemCapacity,run.MagicWater);
         }

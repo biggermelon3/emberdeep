@@ -38,7 +38,8 @@ namespace FireRescue
         readonly FirePumpGesture pump=new FirePumpGesture();
         FirePhase previousPhase;
         Vector3[] waterTargets=System.Array.Empty<Vector3>();
-        sealed class TreeView { public Transform Root; public Renderer Leaves, Trunk; public Renderer[] Authored; }
+        // Crown / CrownColors: the kit tree's crown and its pigment per material slot (EmberdeepTreeLook, item 4 2026-12-06).
+        sealed class TreeView { public Transform Root; public Renderer Leaves, Trunk; public Renderer[] Authored; public Renderer Crown; public Color[] CrownColors; }
         Transform grove, hud, dashboard, shop, rack, rackControls, aimMarker;
         FireEquipmentView heldView, rackView;
         LineRenderer coverage;
@@ -54,6 +55,7 @@ namespace FireRescue
         MaterialPropertyBlock tint;
         float rewardUntil;
         bool focused=true, paused, desktopReady, xrPlaced, returningToCamp;
+        public EmberdeepMusic Music {get;private set;}
         Vector3 rewardStart;
         bool savedFog; Color savedAmbient; UnityEngine.Rendering.AmbientMode savedAmbientMode;
 
@@ -71,7 +73,7 @@ namespace FireRescue
                 navigation=new GameObject("Fire navigation").AddComponent<GardenNavigation>();
                 navigation.InitializeStandaloneFire(Player);
             }
-            hands=gameObject.AddComponent<MetaShadowPlayer>(); hands.Player=Player;hands.IndependentPortableAim=true;
+            hands=gameObject.AddComponent<MetaShadowPlayer>(); hands.Player=Player;hands.IndependentPortableAim=true;hands.ControllerInput=true;
             handVisuals=gameObject.AddComponent<EmberdeepHandVisuals>();handVisuals.Configure(hands);
             savedAmbient=RenderSettings.ambientLight; savedAmbientMode=RenderSettings.ambientMode;
             RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.ambientLight=new Color(.62f,.69f,.68f);
@@ -83,6 +85,10 @@ namespace FireRescue
             {previousPipeline=QualitySettings.renderPipeline;QualitySettings.renderPipeline=art.Pipeline;changedPipeline=true;}
             Effects=new GameObject("Fire and water effects").AddComponent<FireRescueVfx>();Effects.transform.SetParent(transform,false);Effects.Initialize();
             Feedback=gameObject.AddComponent<FireFeedback>();Feedback.Initialize();
+            // Level music (EmberdeepMusic, owner 2026-12-06): one track through every level, fading out on the way back to
+            // the camp (or the collection's menu) and on quitting.
+            Music=gameObject.AddComponent<EmberdeepMusic>();
+            Music.Want=()=>returningToCamp || QuitRequested || (navigation && navigation.IsTransitioning)?null:EmberdeepMusic.LevelTrack;
             diorama=gameObject.AddComponent<FireDiorama>();
             Arena=new GameObject("Fire rescue arena").transform; Arena.SetParent(transform,false);
             BuildWorld();
@@ -93,7 +99,8 @@ namespace FireRescue
             Run.Extinguished+=OnExtinguished;
             Run.AnimalRescued+=OnAnimalRescued;
             Run.PropActivated+=OnPropActivated;Run.CabinLost+=OnCabinLost;
-            if(StandaloneShowcase && Run.Trees.Length>0)BuildIncident();else StartNext();
+            if(StandaloneShowcase && EmberdeepSession.TakePlaytest(Run))BuildIncident(); // the level gym's Play this level (Docs/Emberdeep/LevelGym.md)
+            else if(StandaloneShowcase && (Run.Trees.Length>0 || Run.Restored))ResumeRun();else StartNext(); // the camp's CONTINUE (FireRescueGame.Screens.cs); Restored: read from disk
             if(!Player.IsXR && !Run.IsPalmLesson)TakeEquipment();
             if(StandaloneShowcase)
             {ImmersiveSky=gameObject.AddComponent<EmberdeepImmersiveSky>();ImmersiveSky.Initialize(Player.ViewCamera,Arena,true);}
@@ -119,7 +126,7 @@ namespace FireRescue
             hud=new GameObject("Rescue station").transform; hud.SetParent(transform,false); hud.localScale=Vector3.one*.25f;
             dashboard=new GameObject("Main controls").transform;dashboard.SetParent(hud,false);
             Shape("Dashboard",PrimitiveType.Cube,dashboard,new Vector3(0,-.23f,.025f),new Vector3(3.05f,1.48f,.06f),PanelMaterial);
-            Text(dashboard,StandaloneShowcase?"E M B E R D E E P  /  FIRE EXPEDITION":"F I R E   R E S C U E  /  MINI WORLD",new Vector3(0,.39f,-.03f),.055f,new Color(1,.67f,.22f));
+            EmberdeepLocalizedText.Title(Text(dashboard,StandaloneShowcase?"E M B E R D E E P  /  FIRE EXPEDITION":"F I R E   R E S C U E  /  MINI WORLD",new Vector3(0,.39f,-.03f),.055f,new Color(1,.67f,.22f)));
             status=Text(dashboard,"FIRST RESPONSE",new Vector3(0,.25f,-.03f),.053f,Color.white);
             economy=Text(dashboard,"",new Vector3(0,.12f,-.03f),.039f,new Color(.45f,.9f,1));
             mission=Text(dashboard,"",new Vector3(0,0,-.03f),.033f,new Color(1,.85f,.55f));
@@ -144,8 +151,12 @@ namespace FireRescue
             aimMarker=Shape("Spray aim",PrimitiveType.Sphere,Arena,Vector3.zero,Vector3.one*.18f,WaterMaterial).transform;
             coverage=new GameObject("Splash footprint preview").AddComponent<LineRenderer>();coverage.transform.SetParent(transform,false);coverage.sharedMaterial=WaterMaterial;coverage.positionCount=32;coverage.loop=true;coverage.startWidth=coverage.endWidth=.0015f;coverage.enabled=false;
             reward=Text(Arena,"",Vector3.zero,.17f,new Color(.5f,1,.7f));
+            // The sun (name kept: EmberdeepOutcomeView and tests look it up). The legacy flow keeps the fixed evening; Emberdeep's
+            // levels each have a time of day (LoopSpec §8.1, EmberdeepDaylight: sun, ambient, sky window, board grade), held
+            // while the outcome moment flares or dims the lamp.
             var lamp=new GameObject("Warm evening sun").AddComponent<Light>();lamp.transform.SetParent(Arena,false);
-            lamp.type=LightType.Directional;lamp.intensity=1.1f;lamp.color=new Color(1,.91f,.79f);lamp.shadows=art?LightShadows.Soft:LightShadows.None;lamp.shadowStrength=.72f;lamp.transform.localRotation=Quaternion.Euler(48,-35,0);
+            lamp.type=LightType.Directional;lamp.intensity=EmberdeepTimeOfDay.EveningIntensity;lamp.color=EmberdeepTimeOfDay.EveningSun;lamp.shadows=art?LightShadows.Soft:LightShadows.None;lamp.shadowStrength=EmberdeepTimeOfDay.EveningShadow;lamp.transform.localRotation=Quaternion.Euler(EmberdeepTimeOfDay.EveningEuler);
+            if(StandaloneShowcase)gameObject.AddComponent<EmberdeepDaylight>().Bind(lamp,true,()=>Run.Stage,()=>Feedback && Feedback.Outcome && Feedback.Outcome.Moment!=FirePhase.Fighting,true,()=>Run.StageLevel);
         }
         public void StartNext()
         {
@@ -164,17 +175,19 @@ namespace FireRescue
             for(int i=0;i<Run.Trees.Length;i++)
             {
                 var data=Run.Trees[i];var root=new GameObject("Tree "+i).transform;root.SetParent(grove,false);root.localPosition=data.Position-Vector3.up*.7f;
-                float scale=1+(i%4)*.08f;
-                var model=art?art.Create(i%3==1?"Broadleaf":"Cedar",root,Vector3.zero,scale):null;
+                // Item 4 (2026-12-06): the tree's own look, laid out with the field (EmberdeepTreeLook, FireRun.TreeLooks).
+                var look=Run.TreeLook(i);
+                var model=art?art.Create(look.Model,root,Vector3.zero):null;
                 if(model)
                 {
-                    model.localRotation=Quaternion.Euler(0,i*137.5f,0);
-                    trees.Add(new TreeView{Root=root,Authored=model.GetComponentsInChildren<Renderer>()});
+                    EmberdeepTreeLook.Apply(model,look);var crown=EmberdeepTreeLook.Crown(model);
+                    trees.Add(new TreeView{Root=root,Authored=model.GetComponentsInChildren<Renderer>(),Crown=crown,CrownColors=EmberdeepTreeLook.CrownColors(crown,look)});
                     continue;
                 }
-                var trunk=Shape("Trunk",PrimitiveType.Cylinder,root,new Vector3(0,.55f,0),new Vector3(.13f,.55f,.13f),BarkMaterial);
-                var leaves=Shape("Canopy",PrimitiveType.Sphere,root,new Vector3(0,1.22f,0),new Vector3(.75f,1.05f,.75f)*scale,FoliageMaterial);
-                if(i%3!=1)leaves.GetComponent<MeshFilter>().sharedMesh=diorama.PineMesh;
+                float scale=look.Height;
+                var trunk=Shape("Trunk",PrimitiveType.Cylinder,root,new Vector3(0,.55f*scale,0),new Vector3(.13f,.55f*scale,.13f),BarkMaterial);
+                var leaves=Shape("Canopy",PrimitiveType.Sphere,root,new Vector3(0,1.22f*scale,0),new Vector3(.75f,1.05f,.75f)*scale,FoliageMaterial);
+                if(look.Kind.Species==EmberdeepTreeLook.Species.Cedar)leaves.GetComponent<MeshFilter>().sharedMesh=diorama.PineMesh;
                 trees.Add(new TreeView{Root=root,Leaves=leaves.GetComponent<Renderer>(),Trunk=trunk.GetComponent<Renderer>()});
             }
             // Heat bar, burning pin and see-through fade live in EmberdeepTreeReadout (§4.6).
@@ -232,7 +245,7 @@ namespace FireRescue
             if(Player.IsXR){ReadObjectHands();ReadSheepHands(Time.unscaledDeltaTime);ReadMagicHands(Time.unscaledDeltaTime);ReadSpellHands(Time.unscaledDeltaTime);}
             if(TickRimInput(Time.unscaledDeltaTime)){Run.ResetRecovery();CancelWeaponInput();Refresh();return;} // token, bell, slap (§11b)
             if(ProcessInterfaceInput()){Run.ResetRecovery();Refresh();return;}
-            if(QuitConfirmationOpen || QuitRequested || ShopOpen || RimBlocksPlay){Run.ResetRecovery();CancelWeaponInput();Refresh();return;}
+            if(QuitConfirmationOpen || QuitRequested || ShopOpen || RimBlocksPlay){Run.ResetRecovery();CancelWeaponInput();RenderBoardPiecesBlocked();Refresh();return;} // item 17: pieces hidden behind the level select / shop
             TickBoardPieces(Time.unscaledDeltaTime); // pieces by hand, Plan and Fight (FireRescueGame.Pieces.cs)
             if(Run.Phase==FirePhase.Preparing)
             {
@@ -331,14 +344,15 @@ namespace FireRescue
             {Effects.Launch(origin,velocity.normalized,launchCharge);Feedback.Launch(launchCharge);}
             if(MagicSpraying)
             {
-                origin=Player.IsXR?palmMagic.Origin:Player.ViewCamera.transform.TransformPoint(new Vector3(-.12f,-.14f,.30f));
-                var target=Player.IsXR?palmMagic.Target:WaterJet.MouseTarget(ray,Arena,waterTargets);
-                velocity=WaterJet.AimVelocity(origin,target,2.8f);
+                origin=Player.IsXR?palmMagic.Origin:Player.ViewCamera.transform.TransformPoint(DesktopPalmLocal);
+                // Owner 2026-12-03: the aim is a point on the board; the stream flies through trees and sheep to it (jet.Bodies).
+                var target=Player.IsXR?palmMagic.Target:WaterJet.MouseGround(ray,Arena,Run.Board);
+                velocity=WaterJet.AimVelocity(origin,target,PalmWaterSpeed);
                 jet.Step(dt,origin,velocity,magicAmount,Run.MagicRange,Arena,waterTargets,OnWaterImpact,Run.MagicRadius,3,0,FireDelivery.Foam,true);
             }
             else jet.Step(dt,origin,velocity,Run.SprayAmount,Run.Range*FireMiniature.Scale,Arena,waterTargets,OnWaterImpact,Run.ShotRadius,Run.ShotWetness,Run.ShotSpread,Run.Equipment.Delivery);
             TickSpells(dt,overMenu,ray);
-            bool predicted=WaterJet.Predict(origin,velocity,Run.Range*FireMiniature.Scale,Arena,waterTargets,out var impact);
+            bool predicted=WaterJet.Predict(origin,velocity,Run.Range*FireMiniature.Scale,Arena,waterTargets,out var impact,Run.Board);
             aimMarker.gameObject.SetActive(valid && grip.Held && !overMenu && predicted);
             coverage.enabled=aimMarker.gameObject.activeSelf;
             if(predicted)
@@ -373,22 +387,20 @@ namespace FireRescue
                 var a=Run.Animals[i];bool active=a.State==AnimalState.Waiting || a.State==AnimalState.Running;
                 waterTargets[Run.Trees.Length+Run.Props.Length+i]=Arena.TransformPoint(active?a.Position+Vector3.up*FireRun.AnimalHeight:new Vector3(0,-1000,0));
             }
+            UpdateWaterBodies(); // what goddess water flies through (FireRescueGame.Magic.cs)
         }
         void OnWaterImpact(WaterJet.Impact hit)
         {
+            if(hit.Delivery==FireDelivery.Fan && hit.Magic){OnFanImpact(hit);return;} // Rain Fan: its own water rule (FireRescueGame.Spells.cs)
+            if(hit.Passing){OnWaterPassing(hit);return;} // goddess water through a tree or sheep on its way (FireRescueGame.Magic.cs)
             bool hot=hit.Tree>=0 && hit.Tree<Run.Trees.Length && Run.Trees[hit.Tree].State==TreeState.Burning;
             bool prop=hit.Tree>=Run.Trees.Length && hit.Tree<Run.Trees.Length+Run.Props.Length;
-            if(!hot && !prop && hit.Tree<0)hot=PalmSplashReachesFire(hit); // a palm root splash on the board (before ApplyWater saves it)
+            if(!hot && !prop && hit.Tree<0)hot=GoddessSplashReachesFire(hit); // a goddess splash on the board (before ApplyWater saves it)
             if(prop)Run.ApplyPropWater(hit.Tree-Run.Trees.Length,hit.Amount);
-            // Palm water counts along the trunk column (FireRun.WaterReaches column, PalmColumn); everything else at the .7 point.
-            if(!prop || hit.Delivery==FireDelivery.Charge)Run.ApplyWater(Arena.InverseTransformPoint(hit.Point),hit.Amount,hit.Radius,hit.Wetness,PalmColumn(hit));
-            if(hot)
-            {
-                if(!hit.Magic)Run.LearnWeapon(Run.Equipped);
-                else if(hit.Delivery==FireDelivery.Foam)Run.CompletePalmTutorial();
-                // The orb is the only charged spell cast with a soaking splash.
-                else Run.Learn(hit.Delivery==FireDelivery.Fan?EmberdeepInteractionDemo.Action.Fan:hit.Wetness>=1.5f?EmberdeepInteractionDemo.Action.Orb:EmberdeepInteractionDemo.Action.Bolt);
-            }
+            // Goddess water counts along the tree's column (FireRun.WaterReaches column) and skips the targets it already watered
+            // on its way (hit.Watered); everything else at the .7 point.
+            if(!prop || hit.Delivery==FireDelivery.Charge)Run.ApplyWater(Arena.InverseTransformPoint(hit.Point),hit.Amount,hit.Radius,hit.Wetness,GoddessWater(hit),hit.Watered);
+            if(hot)LearnFireHit(hit);
             Effects.Impact(hit,hot);
             Feedback.Impact(hot);
             if(hit.Delivery==FireDelivery.Charge)Effects.Burst(hit.Point,hit.Radius*FireMiniature.Scale);
@@ -413,7 +425,7 @@ namespace FireRescue
             float now=Time.unscaledTime;
             RefreshTrees(); // tint, readout and see-through fade: FireRescueGame.Trees.cs
             string phase=Run.Phase==FirePhase.Won?"FOREST SAVED!":Run.Phase==FirePhase.Lost?"FOREST LOST - TRY AGAIN":Run.Phase==FirePhase.Cleared?"INCIDENT CONTAINED":Run.StageName;
-            status.text=$"{Run.Stage+1}/{Run.StageCount}  {phase}    SHEEP {Run.AnimalsSaved}/{Run.Animals.Length}";
+            status.text=$"{Run.Stage+1}/{Run.StageCount}  {phase}    SHEEP {Run.AnimalsSafe}/{Run.Animals.Length}";
             economy.text=$"$ {Run.Coins}  |  {Run.Equipment.Name} +{Run.Upgrade}  |  WATER {Run.Water:0}/{Run.Capacity:0}";
             mission.text=Run.Objective;
             tactics.text=Run.Phase==FirePhase.Cleared || Run.Phase==FirePhase.Won?$"STARS {new string('*',Run.Stars)}  |  CABIN BONUS $ {Run.StageBonus}  |  SCORE {Run.Score}":$"CABINS {Run.CabinsSaved}/{Run.CabinsTotal}  |  CHAIN x{Run.Combo}  |  {Run.Elapsed:0}s / {Run.ParTime:0}s PAR";
@@ -431,6 +443,7 @@ namespace FireRescue
                 if(toolManipulation.Adjusting)help.text="GRASP the top handle to spray / GRASP with the other hand to transfer";
                 else if(toolManipulation.Region!=FireToolRegion.Trigger)help.text="OPEN this hand, then GRASP the top handle / other hand: GRASP to transfer";
                 else if(heldView.Nozzle && !toolManipulation.NozzleHeld)help.text="GRASP the nozzle with your other hand to aim";
+                else if(hands.ReadController(grip.Hand==0,out _))help.text="Hold grip to carry. Press the index trigger to spray.";
                 else if(toolManipulation.NeedsTriggerRelax)help.text="RELAX the top hand once, then SQUEEZE to spray. Your tool stays held.";
                 else help.text="SQUEEZE to spray / RELAX to stop / OPEN PALM to float / re-grasp within 5 seconds";
             }
@@ -504,7 +517,7 @@ namespace FireRescue
         void OnExtinguished(int i)
         {
             // LoopSpec §13: no sentences in a fight. The spell flow pops only a chain count (the out puff marks one tree).
-            reward.text=RimUi?(Run.Combo>1?$"CHAIN x{Run.Combo}":""):Run.Combo>1?$"PATH CLEAR   CHAIN x{Run.Combo}":"PATH CLEAR";rewardStart=Run.Trees[i].Position+Vector3.up*.9f;rewardUntil=Time.unscaledTime+2;
+            reward.text=RimUi?(Run.Combo>1?$"CHAIN x{Run.Combo}":""):Run.Combo>1?$"PATH CLEAR   CHAIN x{Run.Combo}":"PATH CLEAR";rewardStart=Run.Trees[i].Position+Vector3.up*(1.6f*Run.Trees[i].Height-FireRun.TrunkColumn);rewardUntil=Time.unscaledTime+2;
             Effects.Rescue(Arena.TransformPoint(Run.Trees[i].Position),Run.Combo);Feedback.Rescue(Run.Combo);
         }
         void OnAnimalRescued(int i)

@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: 2305db356d2befe4788d23a2b9ec6202
+TrueTypeFontImporter:
+  externalObjects: {}
+  serializedVersion: 4
+  fontSize: 16
+  forceTextureCase: -2
+  characterSpacing: 0
+  characterPadding: 1
+  includeFontData: 1
+  fontNames:
+  - ZCOOL XiaoWei
+  - Noto Serif SC
+  fallbackFontReferences:
+  - {fileID: 12800000, guid: 18af4a40aecc12e4e9cf0a9e34cf872c, type: 3}
+  customCharacters: 
+  fontRenderingMode: 0
+  ascentCalculationMode: 1
+  useLegacyBoundsCalculation: 0
+  shouldRoundAdvanceValue: 1
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

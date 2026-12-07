@@ -9,12 +9,15 @@ namespace FireRescue
     //   (headset test 2026-11-22: on the front lip it sat ~61 deg below eye level and was barely seen). Its bottom edge
     //   rides StripClear over the eye's sight line across the crowns of the deepest back row, so the forest never hides
     //   it, and it is StripScale larger to keep its angular size at about twice the distance.
-    //   Left plank: one sheep icon each (waiting / on fire / saved / lost). Right plank: the burn meter (charred trees
-    //   against the limit; it took over session B's floating meter) and the plane charge ring (hidden until L3).
+    //   Left plank: one sheep icon each (cream while alive, flame while on fire, dark when lost). Right plank: the burn meter
+    //   (charred trees against the limit; it took over session B's floating meter) and the plane charge ring (hidden until L3).
+    //   Both planks count losses (owner's playtest round 2, 2026-12-05): a saved sheep no longer turns green, so the strip
+    //   never mixes "saved" with "lost" (the results panel still counts the saved ones).
     //   The gap between the planks is for the rooster weathervane (L2), which stands on the centre line of the back half.
     // - The pause token, a wooden coin on the water-hand front corner, is poked with a fingertip. It sat on the
-    //   free-hand corner until the hammer pump moved there (headset fixes, 2026-11-22). Either hand pokes.
-    // - The start bell, a service bell floating over the middle of the play area, is struck with a fist in Plan
+    //   free-hand corner until the hammer pump moved there (headset fixes, 2026-11-22). Either hand pokes. In Plan it shows
+    //   a back arrow and goes back to the level select (owner's playtest 2026-12-05); from the bell on it pauses.
+    // - The start bell, a service bell floating over the front third of the play area, is struck with a fist in Plan
     //   (headset test 2: it stood on the front corner; now its purpose and its hammer hint sit where the player looks).
     // Everything is a child of the arena, laid out from the MEASURED plinth (LayoutFor): the edges, the top and the
     // width come from the terrain's plinth meshes, re-measured every second, and the UI scale follows the board
@@ -35,8 +38,8 @@ namespace FireRescue
         public const float StripBehind=.015f,StripClear=.008f,StripScale=1.4f,CanopyTop=2.8f;
         public static readonly float SightRowZ=EmberdeepBoardLayout.FrontRowZ+(EmberdeepBoardLayout.MaxRows-1)*EmberdeepBoardLayout.RowSpacing;
         // The compact board's front corners are rounded (EmberdeepBoardFit squeezes the apron): the token sits in from the
-        // measured corner so it rests on the plinth top (at .847 / .034 it floated off it). L3's hourglass stands on the
-        // same corner, further in (where the bell stood until headset test 2).
+        // measured corner so it rests on the plinth top (at .847 / .034 it floated off it). (L3's hourglass stood on the same
+        // corner until the owner's playtest round 2, 2026-12-05: decoration only, it duplicated the countdown; removed.)
         public const float TokenAcross=.72f,TokenRaise=.0048f,TokenIn=.055f;   // on the corner of the top
         // Headset test 2: the token sank into the path and moss at that corner. It was laid at a fixed height over the
         // plinth's top, then tipped toward the eye (FaceEye), so its near edge dipped ~6.5 mm under the top, and the path
@@ -44,7 +47,6 @@ namespace FireRescue
         // (GroundUnder: the terrain's own vertices within TokenGroundRadius) and lifts the tipped coin until its lowest
         // edge clears that by TokenClear; a short wooden peg (TokenPeg) holds it up, so it reads as a token on a stand.
         public const float TokenClear=.0015f,TokenGroundRadius=.03f,TokenPeg=.012f; // m
-        public const float HourglassAcross=.59f,HourglassIn=.068f;             // its foot stays on the top
         // The start bell floats over the middle of the play area (headset test 2, 2026-11-22: on the front corner its
         // purpose wasn't obvious and its hammer hint played off to one side): over the centre of the level's field (its
         // trees' bounds), its base BellClear over the canopy (CanopyTop), at BellScale x the rim size. It hangs upright in the
@@ -54,12 +56,28 @@ namespace FireRescue
         // (<= ~17 deg down, same centre line) from the default seat in Plan, where the wind matters; the front row did not
         // clear it either (16.7-28 deg). So the bell keeps the field's centre unless that is within BellVaneClear (arena
         // units) of the vane's line (EmberdeepWeathervane.Anchor x), and then stands that far off it toward the water-hand
-        // side (the free hand's side has the pump and the tray), still mid-depth (BellDepth: 0 front row .. 1 back row).
+        // side (the free hand's side has the pump and the tray), BellDepth into the field (0 front row .. 1 back row).
+        // Owner's playtest round 2 (2026-12-05): with the board 10 cm farther by default, mid-depth (.5) put the knob ~.76 m
+        // ahead, past the ~.72-.74 m seated reach. Over the field's front third (.33) its knob is ~.55-.57 m ahead of the eye
+        // and ~.58-.60 m from it on the default tilted board (3 / 4 rows; ~.74 m on a flat 4-row board, the reach's edge),
+        // in reach without a lean; it stays clear of the tray (front lip), the pump (in front of the board) and the vane
+        // (BellVaneClear, below).
+        // Round 3 (2026-12-05, owner: "bring the bell closer"): that still put the knob ~7 cm farther than round 1 (~.48 m
+        // ahead), because the board moved 10 cm. Like the pump (EmberdeepBoardLayout.PumpForwardFor), the bell is now
+        // seat-anchored: it hangs no farther than BellAhead (m, flat) ahead of the seated eye, whatever the DISTANCE
+        // slider says, in front of the field if need be (still at canopy height, so it floats over the front lip). Held in
+        // that near, it stands at least BellAsideNear (m) to the water-hand side of the vane's line: at .144 m its box
+        // (~21 deg wide that close) covered the tower tip over the tray by ~4 deg from the flat seat.
         // A fraction of the field's width (tried first, .35) did not clear the off-centre palm-lesson grove.
         // BellVaneClear 1.8 (14.4 cm) puts ~15 deg between their centres from the default seat; the bell's box is ~13 deg
         // wide and the vane's 7, so they part by a few degrees. EmberdeepHeadsetTest2PlayTests asserts that on every level.
+        // Overnight list 2026-12-06 (owner: "bell is still too far"): BellAhead was measured along the arena's own z, and the
+        // default board is tilted toward the eye, so ".40 ahead" put the knob .50 m ahead flat in the world (.57 m from the eye,
+        // EmberdeepHeadsetTest2PlayTests). BellAhead is now flat in the WORLD (FaceEye passes the world's up in arena space),
+        // and .30: ~3.6 cm in front of the plinth's front edge on a flat board, still at canopy height, over the front lip.
+        // Headset check 2026-12-06 (owner: "a bit too close, move it back ~7cm"): .37.
         public const float BellClear=.03f,BellScale=1.2f,BellLift=.07f,BellRingHold=.45f,BellLeaveSeconds=.8f; // m, -, m, s, s
-        public const float BellDepth=.5f,BellAcross=0,BellVaneClear=1.8f;
+        public const float BellDepth=.33f,BellAcross=0,BellVaneClear=1.8f,BellAhead=.37f,BellAsideNear=.21f;
         public static readonly Vector2 DefaultField=new(0,EmberdeepBoardLayout.FrontRowZ+(EmberdeepBoardLayout.MaxRows-1)*EmberdeepBoardLayout.RowSpacing*BellDepth);
         // Where the bell hangs over this level's field (x, z): BellAcross / BellDepth into the trees' bounds, kept
         // BellVaneClear off the weathervane's line toward the water hand.
@@ -74,19 +92,22 @@ namespace FireRescue
             return new Vector2(x,Mathf.Lerp(z0,z1,BellDepth));
         }
         // The default seated eye in arena units, for a layout with no camera yet: the base placement (EmberdeepBoardLayout)
-        // plus the default play-area offsets (EmberdeepPlayArea, -14 / +6 cm since headset test 2), flat.
+        // plus the default play-area offsets (EmberdeepPlayArea.DefaultHeight / DefaultDistance), flat.
         public static readonly Vector3 DefaultEye=new(0,(EmberdeepBoardLayout.EyeDrop-EmberdeepPlayArea.DefaultHeight)/FireMiniature.Scale,
             EmberdeepBoardLayout.FrontRowZ-(EmberdeepBoardLayout.EyeToFrontRow+EmberdeepPlayArea.DefaultDistance)/FireMiniature.Scale);
-        public struct RimLayout {public Vector3 Strip,Token,Bell,Hourglass;public float Size,UnitsPerMetre,StripUnitsPerMetre;}
+        public struct RimLayout {public Vector3 Strip,Token,Bell;public float Size,UnitsPerMetre,StripUnitsPerMetre;}
         public static RimLayout LayoutFor(Bounds board,float side)=>LayoutFor(board,side,DefaultEye);
         public static RimLayout LayoutFor(Bounds board,float side,Vector3 eye)=>LayoutFor(board,side,eye,new Vector2(board.center.x,DefaultField.y));
         // eye: the seated eye in arena units (the strip's height follows it, so a raised or pushed-back board keeps
         // the strip just over its forest). field: where the bell floats over the field (BellOver).
-        public static RimLayout LayoutFor(Bounds board,float side,Vector3 eye,Vector2 field)
+        public static RimLayout LayoutFor(Bounds board,float side,Vector3 eye,Vector2 field)=>LayoutFor(board,side,eye,field,Vector3.up);
+        // worldUp: the world's up in arena space (arena.InverseTransformDirection(Vector3.up)), so BellAhead stays flat in the
+        // world on a tilted board.
+        public static RimLayout LayoutFor(Bounds board,float side,Vector3 eye,Vector2 field,Vector3 worldUp)
         {
             float halfW=board.extents.x,cx=board.center.x,front=board.min.z,back=board.max.z,top=board.max.y;
             float size=Mathf.Clamp(board.size.x/ReferenceWidth,MinSize,MaxSize),m=size/FireMiniature.Scale,sm=m*StripScale;
-            float corner=-side; // token and hourglass: the water-hand front corner (the pump stands on the free-hand one)
+            float corner=-side; // token: the water-hand front corner (the pump stands on the free-hand one)
             float stripZ=back+StripBehind*m,canopy=top+CanopyTop,bottom=canopy;
             float run=SightRowZ-eye.z;
             if(run>.5f && stripZ>SightRowZ && float.IsFinite(eye.y))bottom=eye.y+(canopy-eye.y)*(stripZ-eye.z)/run;
@@ -95,12 +116,75 @@ namespace FireRescue
             return new RimLayout{Size=size,UnitsPerMetre=m,StripUnitsPerMetre=sm,
                 Strip=new Vector3(cx,bottom+StripHeight*.5f*sm,stripZ),
                 Token=new Vector3(cx+corner*halfW*TokenAcross,top+TokenRaise*m,front+TokenIn*m),
-                Hourglass=new Vector3(cx+corner*halfW*HourglassAcross,top,front+HourglassIn*m),
-                Bell=new Vector3(Mathf.Clamp(field.x,board.min.x,board.max.x),canopy+BellClear*m,Mathf.Clamp(field.y,front,back))};
+                Bell=new Vector3(BellX(field,front,back,eye,board,canopy+BellClear*m,worldUp),canopy+BellClear*m,BellZ(field.y,front,back,eye,canopy+BellClear*m,worldUp))};
+        }
+        // The bell's z (arena units): over the field (BellOver, kept on the board) but never farther than BellAhead from the eye.
+        public static float BellZ(float fieldZ,float front,float back,Vector3 eye)=>BellZ(fieldZ,front,back,eye,eye.y,Vector3.up);
+        // bellY: the bell's height (arena units); worldUp: the world's up in arena space. The limit is the bell's distance ahead
+        // of the eye along the world's flat forward (arena +z with the world's up taken out), at its own height: on a board
+        // tilted toward the eye, a bell lower than the eye sits farther out along the arena's z than its flat distance says.
+        public static float BellZ(float fieldZ,float front,float back,Vector3 eye,float bellY,Vector3 worldUp)
+        {
+            float z=Mathf.Clamp(fieldZ,front,back);
+            if(!float.IsFinite(eye.z))return z;
+            var up=worldUp.sqrMagnitude>1e-8f && float.IsFinite(worldUp.sqrMagnitude)?worldUp.normalized:Vector3.up;
+            var flat=Vector3.ProjectOnPlane(Vector3.forward,up);
+            if(flat.sqrMagnitude<1e-6f || !float.IsFinite(bellY))return Mathf.Min(z,eye.z+BellAhead/FireMiniature.Scale);
+            flat.Normalize();
+            return Mathf.Min(z,eye.z+(BellAhead/FireMiniature.Scale-flat.y*(bellY-eye.y))/flat.z);
+        }
+        // The bell's x: over the field's spot (BellOver: off the vane's line toward the water hand), and at least BellAsideNear
+        // off that line when BellZ held it nearer than the field.
+        public static float BellX(Vector2 field,float front,float back,Vector3 eye,Bounds board)=>BellX(field,front,back,eye,board,eye.y,Vector3.up);
+        public static float BellX(Vector2 field,float front,float back,Vector3 eye,Bounds board,float bellY,Vector3 worldUp)
+        {
+            float x=field.x;
+            if(BellZ(field.y,front,back,eye,bellY,worldUp)<Mathf.Clamp(field.y,front,back)-1e-4f)
+            {
+                float vane=EmberdeepWeathervane.Anchor.x,side=field.x>=vane?1:-1;
+                x=vane+side*Mathf.Max(Mathf.Abs(field.x-vane),BellAsideNear/FireMiniature.Scale);
+            }
+            return Mathf.Clamp(x,board.min.x,board.max.x);
         }
         // Degrees under eye level (eye and points in arena units). Between-level panels stay above the strip's top edge
         // and the forest's skyline (FireRescueGame.PlaceScreens).
         public static float Down(Vector3 p,Vector3 eye)=>Mathf.Atan2(eye.y-p.y,new Vector2(p.x-eye.x,p.z-eye.z).magnitude)*Mathf.Rad2Deg;
+        // Headset check 2026-12-06 (owner: "rim strip overlaps with the board"): the strip stood behind the plinth's measured
+        // back edge, but a jagged board's back tiles stick out past it (a tile's back corner reaches HexRadius behind its
+        // centre) and the back pasture's tiles and animals stood in front of the planks. ClearBack moves the strip behind
+        // the farthest of them (StripBehind past it) and lifts its bottom StripClear over every one of their tops as the
+        // eye sees them (the line from the eye over each top, carried back to the strip).
+        public const float AnimalTop=1.1f; // arena units over a tile's ground: the tallest kind (bear 1.1 x the sheep's .98)
+        static readonly List<Vector3> backTops=new List<Vector3>();
+        public static List<Vector3> BackTops(FireRun run)
+        {
+            backTops.Clear();var board=run?.Board;if(board==null || board.Tiles==null)return backTops;
+            float r=EmberdeepBoardLayout.HexRadius;
+            foreach(var t in board.Tiles)
+            {
+                if(t.OffBoard || t.Position.z<SightRowZ)continue;
+                backTops.Add(new Vector3(t.Position.x,EmberdeepHexTileView.TopOf(t),t.Position.z+r));
+            }
+            if(run.Animals!=null)foreach(var a in run.Animals)
+                if(a!=null && a.Home.z>=SightRowZ && float.IsFinite(a.Home.sqrMagnitude))backTops.Add(new Vector3(a.Home.x,a.Home.y+AnimalTop,a.Home.z));
+            return backTops;
+        }
+        public static void ClearBack(ref RimLayout l,Vector3 eye,IReadOnlyList<Vector3> tops)
+        {
+            if(tops==null || tops.Count==0 || !float.IsFinite(eye.sqrMagnitude))return;
+            float m=l.UnitsPerMetre,half=StripHeight*.5f*l.StripUnitsPerMetre,z=l.Strip.z;
+            foreach(var p in tops)z=Mathf.Max(z,p.z+StripBehind*m);
+            float bottom=l.Strip.y-half;
+            // Moved back: the old bottom's sight line carried to the new depth (the canopy rule, still), then each top's.
+            float run=l.Strip.z-eye.z;
+            if(z>l.Strip.z && run>.5f)bottom=Mathf.Max(bottom,eye.y+(bottom-eye.y)*(z-eye.z)/run);
+            foreach(var p in tops)
+            {
+                float d=p.z-eye.z;if(d<.5f)continue;
+                bottom=Mathf.Max(bottom,eye.y+(p.y-eye.y)*(z-eye.z)/d+StripClear*m);
+            }
+            l.Strip=new Vector3(l.Strip.x,bottom+half,z);
+        }
         public static float StripTopDown(Bounds board,Vector3 eye)
         {
             var l=LayoutFor(board,1,eye);return Down(l.Strip+Vector3.up*StripHeight*.5f*l.StripUnitsPerMetre,eye);
@@ -147,7 +231,10 @@ namespace FireRescue
         public const float BellTopHeight=.09f; // m above the base: the knob the fist hits
         public const float MeterPop=.35f,MeterWarnHz=2.2f;
         const int AfterVeil=3100,TextQueue=3200;
-        static readonly Color SheepWaiting=new(.93f,.89f,.78f),SheepSaved=new(.45f,.95f,.55f),SheepLost=new(.14f,.12f,.11f),SheepFire=new(1,.36f,.08f),SheepFireHot=new(1,.8f,.32f);
+        static readonly int GuiZTest=Shader.PropertyToID("unity_GUIZTestMode");
+        // Losses only (2026-12-05): a living sheep is cream whether it waits, runs or is safe; a lost one goes dark.
+        public static readonly Color SheepAlive=new(.93f,.89f,.78f),SheepLost=new(.14f,.12f,.11f);
+        static readonly Color SheepFire=new(1,.36f,.08f),SheepFireHot=new(1,.8f,.32f);
         static readonly Color PipFree=new(.86f,.78f,.58f),PipCharred=new(.07f,.06f,.055f),PipEmber=new(1,.45f,.12f),PipWarn=new(1,.22f,.08f);
         static readonly Color PlankColor=new(.075f,.17f,.13f),LossBoard=new(.22f,.07f,.05f);
         static readonly Color Wood=new(.62f,.40f,.22f),Brass=new(.98f,.74f,.30f),Cream=new(.96f,.92f,.80f);
@@ -202,6 +289,10 @@ namespace FireRescue
         readonly List<Color> CurrentSheep=new();
 
         public void Initialize(FireRescueGame owner){game=owner;block=new MaterialPropertyBlock();}
+        // Owner 2026-11-28: while a Plan intro line plays (FireRescueGame.Spirit.cs) the board is greyed out round its subject;
+        // the strip and the bell stand down with it (the bell can't start the fire mid-line). The token stays (in Plan it goes
+        // back to the level select, which sends the spirit away; the line plays again with the next Plan).
+        public bool StandDown {get;set;}
         public void RingBell(){ringClock=0;if(voice && BellClip)voice.PlayOneShot(BellClip,.55f);}
         public void PressToken(){pressClock=0;if(voice && TockClip)voice.PlayOneShot(TockClip,.6f);}
         public void SetHover(bool bellFist,bool tokenTip){bellHover=bellFist;tokenHover=tokenTip;}
@@ -217,12 +308,12 @@ namespace FireRescue
                 Build();
             }
             var run=game.Run;float now=Time.unscaledTime,dt=Mathf.Min(Time.unscaledDeltaTime,.1f);
-            // The level select and the upgrades stand where the strip would be seen: the rim stands down under them.
-            bool live=run.SpellMode && arena.gameObject.activeInHierarchy && run.Trees.Length>0 && !game.LevelSelectOpen && !game.ShopOpen;
+            // The level select, the upgrades and the settings stand where the strip would be seen: the rim stands down under them.
+            bool live=run.SpellMode && arena.gameObject.activeInHierarchy && run.Trees.Length>0 && !game.LevelSelectOpen && !game.ShopOpen && !game.SettingsOpen;
             bool fightOrPlan=run.Phase==FirePhase.Preparing || run.Phase==FirePhase.Fighting;
-            Show(strip,live && run.Phase!=FirePhase.Ready);
+            Show(strip,live && run.Phase!=FirePhase.Ready && !StandDown);
             Show(token,live && fightOrPlan);Show(tokenPeg,live && fightOrPlan);
-            Show(bell,live && run.Phase==FirePhase.Preparing);
+            Show(bell,live && run.Phase==FirePhase.Preparing && !StandDown);
             if(!live)return;
             ApplyLayout();
             var centre=BellOver(run,-side);if((centre-field).sqrMagnitude>1e-4f){field=centre;placed=Matrix4x4.zero;}
@@ -288,7 +379,9 @@ namespace FireRescue
         {
             var cam=game.Player?game.Player.ViewCamera:Camera.main;if(!cam || !root)return;
             var eye=arena.InverseTransformPoint(cam.transform.position);
-            Place(LayoutFor(Board,side,eye,field));
+            var layout=LayoutFor(Board,side,eye,field,arena.InverseTransformDirection(Vector3.up));
+            ClearBack(ref layout,eye,BackTops(game.Run));
+            Place(layout);
             // Pitch only: the strip stays parallel to the edges and tips its face to the eye.
             var look=strip.localPosition-eye;look.x=0;
             strip.localRotation=Quaternion.LookRotation(look.sqrMagnitude>1e-4f?look:Vector3.forward,Vector3.up);
@@ -322,17 +415,17 @@ namespace FireRescue
             while(sheep.Count<count)
             {
                 var r=EmberdeepUiIcons.Icon("Sheep icon "+(sheep.Count+1),sheepRow,EmberdeepUiIcons.Sheep,unlit,Vector3.zero,SheepSize);
-                sheep.Add(r);CurrentSheep.Add(SheepWaiting);
+                sheep.Add(r);CurrentSheep.Add(SheepAlive);
             }
             SheepIcons=count;
             for(int i=0;i<sheep.Count;i++)
             {
                 bool shown=i<count;if(sheep[i].gameObject.activeSelf!=shown)sheep[i].gameObject.SetActive(shown);if(!shown)continue;
                 var a=run.Animals[i];Color c;float scale=1;
+                // A loss in the making flares (on fire); a safe sheep stays cream like a waiting one (no "saved" tint).
                 if(a.State==AnimalState.Lost)c=SheepLost;
-                else if(a.State==AnimalState.Rescued || a.State==AnimalState.Celebrating)c=SheepSaved;
-                else if(a.OnFire){float w=.5f+.5f*Mathf.Sin(now*9+i);c=Color.Lerp(SheepFire,SheepFireHot,w);scale=1.12f+.08f*w;}
-                else c=SheepWaiting;
+                else if(a.OnFire && !run.SheepSafe(a)){float w=.5f+.5f*Mathf.Sin(now*9+i);c=Color.Lerp(SheepFire,SheepFireHot,w);scale=1.12f+.08f*w;}
+                else c=SheepAlive;
                 CurrentSheep[i]=c;Tint(sheep[i],c);
                 var t=sheep[i].transform;t.localPosition=new Vector3(SheepX(i,count),0,-.004f);t.localScale=Vector3.one*SheepSize*scale;
             }
@@ -396,8 +489,26 @@ namespace FireRescue
         }
 
         // ---- Token -----------------------------------------------------------------------------------
+        // Owner's playtest 2026-12-05 (F1): in Plan (before the bell) the coin carries a back arrow and goes back to the level
+        // select (FireRescueGame.TokenGoesBack); from the bell's countdown on it carries the pause bars and pauses. Same coin,
+        // same poke: only the face changes. The arrow is the camp's BACK chevron (EmberdeepUiIcons.Back), drawn TokenBackWiden
+        // wider than tall so its strokes match the bars' weight (at the bars' scale they were half as thick: thin on a 4.4 cm
+        // coin from the seat); its box's centre sits .05 left of the mesh origin, so it is moved over by that.
+        public const float TokenBackScale=.95f,TokenBackWiden=1.3f;
+        public bool TokenShowsBack {get;private set;}
+        bool tokenFaceSet;
+        void SetTokenFace(bool back)
+        {
+            if(tokenFaceSet && back==TokenShowsBack)return;
+            tokenFaceSet=true;TokenShowsBack=back;
+            float size=TokenDiameter*.5f*(back?TokenBackScale:1),wide=back?TokenBackWiden:1;
+            tokenBars.GetComponent<MeshFilter>().sharedMesh=back?EmberdeepUiIcons.Back:EmberdeepUiIcons.PauseBars;
+            tokenBars.name=back?"Back arrow":"Pause bars";
+            tokenBars.transform.localScale=new Vector3(size*wide,size,size);tokenBars.transform.localPosition=new Vector3(back?.05f*size*wide:0,0,0);
+        }
         void TickToken(float dt)
         {
+            SetTokenFace(game.TokenGoesBack);
             pressClock+=dt;
             float press=pressClock<.25f?Mathf.Sin(pressClock/.25f*Mathf.PI):0;
             tokenFace.localPosition=Vector3.up*(TokenThickness*.5f+.0003f);
@@ -525,7 +636,13 @@ namespace FireRescue
         static void KeepQueue(TextMesh text,ref Material material,string name)
         {
             var r=text.GetComponent<MeshRenderer>();var font=text.font?text.font.material:null;
-            if(font && (!material || material.mainTexture!=font.mainTexture)){if(material)Destroy(material);material=new Material(font){name=name,renderQueue=TextQueue};}
+            if(font && (!material || material.mainTexture!=font.mainTexture))
+            {
+                if(material)Destroy(material);material=new Material(font){name=name,renderQueue=TextQueue};
+                // The font's GUI/Text shader tests depth by unity_GUIZTestMode (Always by default): the strip's count drew over
+                // nearer things, e.g. 0/3 on top of a tower pin (rim-text, 2026-12-06). Test depth like the plank it sits on.
+                material.SetFloat(GuiZTest,(float)CompareFunction.LessEqual);
+            }
             if(material && r.sharedMaterial!=material)r.sharedMaterial=material;
         }
         static void Fit(TextMesh text,float height,float width)

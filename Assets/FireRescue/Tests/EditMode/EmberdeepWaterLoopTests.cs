@@ -113,7 +113,7 @@ namespace FireRescue.Tests
         }
 
         // ---- Water hand ----
-        [Test] public void WaterHandIsStoredInPlayerPrefsAndDefaultsToLeft()
+        [Test] public void WaterHandIsStoredInPlayerPrefsAndDefaultsToRight()
         {
             bool had=PlayerPrefs.HasKey(EmberdeepWaterHand.PrefsKey);int saved=PlayerPrefs.GetInt(EmberdeepWaterHand.PrefsKey,0);
             int changes=0;void Count()=>changes++;
@@ -121,13 +121,16 @@ namespace FireRescue.Tests
             try
             {
                 PlayerPrefs.DeleteKey(EmberdeepWaterHand.PrefsKey);EmberdeepWaterHand.Reload();
-                Assert.True(EmberdeepWaterHand.Left);Assert.AreEqual(0,EmberdeepWaterHand.Index);Assert.AreEqual(1,EmberdeepWaterHand.OtherIndex);
-                EmberdeepWaterHand.Set(false);
-                Assert.False(EmberdeepWaterHand.Left);Assert.AreEqual(1,EmberdeepWaterHand.Index);Assert.AreEqual(EmberdeepWaterHand.RightValue,PlayerPrefs.GetInt(EmberdeepWaterHand.PrefsKey));
-                Assert.AreEqual(1,changes);EmberdeepWaterHand.Set(false);Assert.AreEqual(1,changes,"Setting the same hand is not a change");
-                EmberdeepWaterHand.Reload();Assert.False(EmberdeepWaterHand.Left,"The choice survives a reload");
-                EmberdeepWaterHand.Toggle();Assert.True(EmberdeepWaterHand.Left);Assert.AreEqual(2,changes);
-                PlayerPrefs.SetInt(EmberdeepWaterHand.PrefsKey,7);EmberdeepWaterHand.Reload();Assert.True(EmberdeepWaterHand.Left,"Unknown values fall back to left");
+                // Owner's playtest 2026-12-05: the right hand by default.
+                Assert.False(EmberdeepWaterHand.Left,"right by default");Assert.AreEqual(1,EmberdeepWaterHand.Index);Assert.AreEqual(0,EmberdeepWaterHand.OtherIndex);
+                EmberdeepWaterHand.Set(false);Assert.AreEqual(0,changes,"Choosing the default hand is not a change");
+                EmberdeepWaterHand.Set(true);
+                Assert.True(EmberdeepWaterHand.Left);Assert.AreEqual(0,EmberdeepWaterHand.Index);Assert.AreEqual(EmberdeepWaterHand.LeftValue,PlayerPrefs.GetInt(EmberdeepWaterHand.PrefsKey));
+                Assert.AreEqual(1,changes);EmberdeepWaterHand.Set(true);Assert.AreEqual(1,changes,"Setting the same hand is not a change");
+                EmberdeepWaterHand.Reload();Assert.True(EmberdeepWaterHand.Left,"A saved left hand survives a reload");
+                EmberdeepWaterHand.Toggle();Assert.False(EmberdeepWaterHand.Left);Assert.AreEqual(EmberdeepWaterHand.RightValue,PlayerPrefs.GetInt(EmberdeepWaterHand.PrefsKey));Assert.AreEqual(2,changes);
+                EmberdeepWaterHand.Reload();Assert.False(EmberdeepWaterHand.Left,"...and a saved right hand");
+                PlayerPrefs.SetInt(EmberdeepWaterHand.PrefsKey,7);EmberdeepWaterHand.Reload();Assert.False(EmberdeepWaterHand.Left,"Unknown values fall back to right");
             }
             finally
             {

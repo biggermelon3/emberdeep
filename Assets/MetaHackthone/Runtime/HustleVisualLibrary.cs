@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 namespace PhysicalAssembly {
- [CreateAssetMenu(menuName="MetaHackthone/Hustle visual library")]
+ [CreateAssetMenu(menuName="MetaHackathon/Hustle visual library")]
  public sealed class HustleVisualLibrary : ScriptableObject {
   [Serializable] public sealed class Entry { public PartKind kind; public string body; public Mesh mesh; public Material material; }
   public Entry[] entries;

@@ -82,6 +82,15 @@ namespace PhysicalAssembly.Tests
             pinch.Update(true,.06f,false); Assert.IsTrue(pinch.Update(true,.035f,true));
             Assert.IsFalse(pinch.Update(true,.07f,true),"A stale provider flag must not latch a visibly open hand.");
         }
+        [Test] public void ALowerArmDistanceLetsAHalfOpenHandRearm()
+        {
+            var strict=new PinchLatch(); strict.Update(true,.038f,false);
+            Assert.IsFalse(strict.Armed,"By default a hand must open to the release distance.");
+            var relaxed=new PinchLatch{ArmDistance=.035f}; relaxed.Update(true,.038f,false);
+            Assert.IsTrue(relaxed.Armed); Assert.IsTrue(relaxed.Update(true,.025f,false),"A half-open hand that closes pinches.");
+            Assert.IsFalse(relaxed.Update(false,0,false)); Assert.IsFalse(relaxed.Armed,"Tracking loss still disarms.");
+            Assert.IsFalse(relaxed.Update(true,.02f,false),"A hand that comes back closed must open first.");
+        }
         [TestCase(false,Fingers.Index,HandCommand.Forward)]
         [TestCase(false,Fingers.Index|Fingers.Middle,HandCommand.Reverse)]
         [TestCase(true,Fingers.Index,HandCommand.Left)]

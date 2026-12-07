@@ -141,15 +141,16 @@ namespace FireRescue
         {
             if(ActivePage==MenuPage.Tutorial)RefreshTutorialChips();
         }
-        // Done chips turn teal, the current one glows gold and breathes, the rest wait dim.
+        // Done chips turn teal, the current one glows gold and breathes, the rest wait dim. A chip is done by its own step
+        // (Flow.ChipDone), not the step order: after the dry-gem detour the pump chip is done while the campfire is current.
         void RefreshTutorialChips()
         {
             if(!Play || !tutorialPage)return;
-            int lit=Play.Flow.Chip;bool completing=Play.Flow.Completing;
+            int lit=Play.Flow.Chip;
             float pulse=.5f+.5f*Mathf.Sin(Time.unscaledTime*5);
             for(int i=0;i<chipDiscs.Length;i++)
             {
-                bool done=i<lit || (i==lit && completing && Play.Flow.Current!=EmberdeepCampTutorialFlow.Step.Sheep);
+                bool done=Play.Flow.ChipDone(i);
                 bool current=i==lit && !done;
                 chipDiscs[i].sharedMaterial=done?chipDone:current?chipLit:chipDim;
                 chipIcons[i].sharedMaterial=done || current?boardMaterial:chipIconDim;

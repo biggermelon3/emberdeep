@@ -153,10 +153,10 @@ namespace FireRescue.Tests
             float frontAngle=seat.Down(arena.TransformPoint(new Vector3(0,0,fz))),backAngle=seat.Down(arena.TransformPoint(new Vector3(0,0,bz)));
             // Back-row piece squares (L3): the deepest row of squares.
             backSquare=0;float worst=0,shoulder=0;string worstAt="";
-            if(run.Squares.Length>0)
+            if(run.Spots.Length>0)
             {
-                float deepest=run.Squares.Max(s=>s.z);int side=EmberdeepWaterHand.Left?1:-1; // the free hand places pieces
-                foreach(var s in run.Squares)
+                float deepest=run.Spots.Max(s=>s.z);int side=EmberdeepWaterHand.Left?1:-1; // the free hand places pieces
+                foreach(var s in run.Spots)
                 {
                     if(s.z<deepest-.01f)continue;var w=arena.TransformPoint(s);
                     float flat=seat.Flat(w);if(Mathf.Abs(s.x)<.7f)backSquare=Mathf.Max(backSquare,flat);
@@ -299,12 +299,14 @@ namespace FireRescue.Tests
                     foreach(var (name,b) in new[]{("pause",pauseBottom),("lost",lostBottom)})
                         Assert.Less(b,seat.Down(new Vector3(strip.center.x,strip.max.y,strip.center.z)),$"{name} panel stays over the strip\n{log}");
                     Assert.Less(selectBottom,selectSky.angle,$"level select over the board's skyline\n{log}");
-                    // Headset test 4 default (-14 / +12 cm, measured flat): front row 52 cm, ~37 deg to the middle of 4 rows;
-                    // the back-row squares (~.84 m flat, ~.80 m on the default tilted board) need a seated lean, the owner's
-                    // call ("want it farther").
-                    Assert.AreEqual(.52f,deepFront,.025f,"front row ~52 cm: "+deepLine);
+                    // Default since the owner's playtest round 2 (-14 / +22 cm, 2026-12-05: "+10" on the DISTANCE readout; it was
+                    // +12 after headset test 4), measured flat: front row 62 cm, ~33 deg to the middle of 4 rows; the back-row
+                    // squares (~.94 m flat, ~.90 m on the default tilted board) need a seated lean, the owner's call twice ("want it
+                    // farther"). The pump and the bell were brought nearer for it (EmberdeepBoardLayout.PumpForwardFor,
+                    // EmberdeepRimHud.BellDepth), so the hands' own targets stay in reach.
+                    Assert.AreEqual(.62f,deepFront,.025f,"front row ~62 cm: "+deepLine);
                     Assert.LessOrEqual(deepMid,41f,"4-row mid-board look-down: "+deepLine);
-                    Assert.LessOrEqual(deepSquare,.86f,"back-row squares within a seated lean: "+deepLine);
+                    Assert.LessOrEqual(deepSquare,.96f,"back-row squares within a seated lean: "+deepLine);
                 }
             }
             finally{RestoreHints(hints);saved.Restore();EmberdeepPlayArea.Reload();File.WriteAllText(Folder+"/view.txt",log.ToString());}
@@ -313,10 +315,11 @@ namespace FireRescue.Tests
         // The see-through fade from the seat: aim the desktop mouse through the front rows at a back-row fire.
         [UnityTest] public IEnumerator TreeFadeFromTheSeat()
         {
-            const int BackRow=24;
             EmberdeepSession.NewExpedition();var run=EmberdeepSession.Run;
             typeof(FireRun).GetProperty("Stage").SetValue(run,5);run.LevelOverride=EmberdeepLevels.GeneratedGrid(5);
             Assert.IsTrue(run.StartStage());
+            int BackRow=run.FieldTree(2,3); // back left of the generated 7-column hex field
+            Assert.GreaterOrEqual(BackRow,0);
             foreach(var tree in run.Trees){tree.State=TreeState.Safe;tree.Heat=0;tree.Wetness=0;}
             run.Trees[BackRow].State=TreeState.Burning;run.Trees[BackRow].Heat=85;
             var background=InputSystem.settings.backgroundBehavior;var editor=InputSystem.settings.editorInputBehaviorInPlayMode;
@@ -326,12 +329,13 @@ namespace FireRescue.Tests
             try
             {
                 yield return Load();var game=Object.FindFirstObjectByType<FireRescueGame>();var camera=game.Player.ViewCamera;
-                var target=camera.WorldToScreenPoint(game.Arena.TransformPoint(run.Trees[BackRow].Position));
+                // The aim is a point on the board (owner 2026-12-03): the back tree's root.
+                var target=camera.WorldToScreenPoint(game.Arena.TransformPoint(run.Trees[BackRow].Position-Vector3.up*FireRun.TrunkColumn));
                 InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(target.x,target.y)});
                 yield return Wait(.5f);
                 var readout=game.TreeReadout;var faded=new List<int>();
                 for(int i=0;i<readout.Count;i++)if(readout.FadeOf(i)>.001f)faded.Add(i);
-                int Occluder=faded.Count>0?faded[faded.Count-1]:17; // the faded tree nearest the target
+                int Occluder=faded.Count>0?faded[faded.Count-1]:BackRow; // the faded tree nearest the target
                 string line=string.Format(C,"fade: MaximumFade {0:F2} (coverage {1:P0}), FadeMargin {2:F2}, faded trees [{3}], tree {4} fade {5:F2}",
                     EmberdeepTreeReadout.MaximumFade,1-EmberdeepTreeReadout.MaximumFade,EmberdeepTreeReadout.FadeMargin,string.Join(",",faded),Occluder,readout.FadeOf(Occluder));
                 Debug.Log("EMBERDEEP_SEATED "+line);File.WriteAllText(Folder+"/fade.txt",line+"\n");

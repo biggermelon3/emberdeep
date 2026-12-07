@@ -2,9 +2,9 @@ using UnityEngine;
 
 namespace FireRescue
 {
-    // LoopSpec §3.6: which hand aims and wears the gem. Left by default. The camp settings
-    // page (workstream O) will call Set; until then the fireground has a dev key.
-    // The tray (L3) should read Left to mirror itself.
+    // LoopSpec §3.6: which hand aims and wears the gem. Right by default (owner's playtest 2026-12-05, was left); an
+    // unknown stored value reads as right too. A saved choice stays. The camp settings page (WATER HAND) calls Set; the
+    // fireground has a dev key (F8). The tray, the rim strip and the pump read Left to mirror themselves.
     public static class EmberdeepWaterHand
     {
         public const string PrefsKey="Emberdeep.WaterHand";
@@ -15,7 +15,7 @@ namespace FireRescue
         {
             get
             {
-                if(cached<0)cached=PlayerPrefs.GetInt(PrefsKey,LeftValue)==RightValue?RightValue:LeftValue;
+                if(cached<0)cached=PlayerPrefs.GetInt(PrefsKey,RightValue)==LeftValue?LeftValue:RightValue;
                 return cached==LeftValue;
             }
         }
@@ -25,7 +25,7 @@ namespace FireRescue
         public static void Set(bool left)
         {
             int value=left?LeftValue:RightValue;
-            if(cached==value && PlayerPrefs.GetInt(PrefsKey,LeftValue)==value)return;
+            if(cached==value && PlayerPrefs.GetInt(PrefsKey,RightValue)==value)return;
             cached=value;PlayerPrefs.SetInt(PrefsKey,value);PlayerPrefs.Save();
             Changed?.Invoke();
         }

@@ -11,14 +11,21 @@ namespace FireRescue
     public sealed class EmberdeepGrassView : MonoBehaviour
     {
         // Forest units (x FireMiniature.Scale = metres). Short on purpose: grass never hides a tree or sheep. *tune*
-        public const int Blades=14;
-        public const float Radius=.30f, Height=.30f, BladeWidth=.034f;
-        static readonly Color Pigment=new Color(.55f,.70f,.27f);
+        // Hex tiles (2026-12-02): a patch is a whole tile, so the tuft fills the plate (apothem .575) and stands on its top;
+        // the plate (EmberdeepHexTileView) is the worn ground that reads as char once burnt.
+        public const int Blades=30;
+        public const float Radius=.46f, Height=.30f, BladeWidth=.034f;
+        // The blades' colour, the owner's pick in the Tile Edges window (MetaHackathon menu), which previews another on the
+        // blades' material and its Save writes it here (2026-12-05: picked a shade lighter than the turf, EmberdeepHexTiles
+        // _TurfColor; earlier the same day the blades were kept darker than the turf so they read as 3D). *tune*
+        public static readonly Color Pigment=new Color(.55f,.70f,.32f);
 
         Mesh mesh; MeshRenderer meshRenderer; Material material;
         readonly List<Vector3> vertices=new List<Vector3>(4096), normals=new List<Vector3>(4096);
         readonly List<Color> colors=new List<Color>(4096);
         readonly List<Vector4> states=new List<Vector4>(4096);
+        // UV2.x: the ground under each tuft (heights, 2026-12-05), so charred grass slumps onto its own tile's top.
+        readonly List<Vector2> grounds=new List<Vector2>(4096);
         readonly List<int> indices=new List<int>(6144);
         int[] first=System.Array.Empty<int>(), counts=System.Array.Empty<int>();
         Vector4[] shown=System.Array.Empty<Vector4>();
@@ -42,35 +49,29 @@ namespace FireRescue
         // Called once per incident build. This object lives in arena space with the ground at y 0.
         public void Build(FireRun run)
         {
-            vertices.Clear();normals.Clear();colors.Clear();states.Clear();indices.Clear();
+            vertices.Clear();normals.Clear();colors.Clear();states.Clear();indices.Clear();grounds.Clear();
             int patches=run!=null?run.Grass.Length:0;
             first=new int[patches];counts=new int[patches];shown=new Vector4[patches];
             for(int g=0;g<patches;g++)
             {
                 first[g]=vertices.Count;
-                var p=run.Grass[g].Position;Tuft(new Vector3(p.x,0,p.z),g);
+                // The patch stands on its tile's lift (FireRun.BuildTiles raised it from GrassHeight).
+                var p=run.Grass[g].Position;float lift=p.y-EmberdeepBoardTuning.GrassHeight;Tuft(new Vector3(p.x,lift,p.z),g);
                 counts[g]=vertices.Count-first[g];
+                for(int v=grounds.Count;v<vertices.Count;v++)grounds.Add(new Vector2(lift+EmberdeepHexTileView.Top,0));
             }
             for(int v=0;v<vertices.Count;v++)states.Add(Vector4.zero);
             mesh.Clear(false);
             if(patches==0){meshRenderer.enabled=false;return;}
             mesh.indexFormat=vertices.Count>65000?IndexFormat.UInt32:IndexFormat.UInt16;
-            mesh.SetVertices(vertices);mesh.SetNormals(normals);mesh.SetColors(colors);mesh.SetUVs(1,states);
+            mesh.SetVertices(vertices);mesh.SetNormals(normals);mesh.SetColors(colors);mesh.SetUVs(1,states);mesh.SetUVs(2,grounds);
             mesh.SetTriangles(indices,0,true);meshRenderer.enabled=true;
         }
 
         static float Hash(int i)=>Mathf.Repeat(Mathf.Sin(i*12.9898f+78.233f)*43758.5453f,1);
         void Tuft(Vector3 centre,int patch)
         {
-            // A worn ground disc, so the patch reads on the meadow and as black char once burnt.
-            int disc=vertices.Count;
-            Vertex(centre+Vector3.up*.012f,Vector3.up,.85f,0);
-            for(int k=0;k<7;k++)
-            {
-                float angle=k*Mathf.PI*2/7+patch;float r=Radius*(1.05f+.18f*Hash(patch*31+k));
-                Vertex(centre+new Vector3(Mathf.Cos(angle)*r,.006f,Mathf.Sin(angle)*r),Vector3.up,.7f,0);
-            }
-            for(int k=0;k<7;k++)Triangle(disc,disc+1+(k+1)%7,disc+1+k,Vector3.up);
+            centre.y+=EmberdeepHexTileView.Top;
             for(int b=0;b<Blades;b++)
             {
                 int seed=patch*97+b*13;

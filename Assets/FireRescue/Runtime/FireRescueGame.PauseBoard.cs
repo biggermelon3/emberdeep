@@ -16,6 +16,8 @@ namespace FireRescue
     // repeat while held (after RepeatDelay, every RepeatEvery). Values read like the camp settings page
     // (EmberdeepCamp.Settings.cs): centimetres from the default, "0 cm" at it. The tilt pair sets EmberdeepPlayArea.Tilted;
     // the current one is a lit gold tile, the other muted (EmberdeepForestUi.Pair).
+    // The in-level SETTINGS panel (FireRescueGame.Settings.cs, 2026-12-05) builds its rows with the same helpers (SliderRow,
+    // WordButton) in the same columns, and shares the hold-to-repeat and fingertip drag below.
     public sealed partial class FireRescueGame
     {
         // Pause panel rows (panel units). The board runs PauseTop..PauseBottom; PauseBelow (degrees from its centre to its
@@ -46,12 +48,8 @@ namespace FireRescue
 
         void BuildBoardControls()
         {
-            pauseHeight=SliderRow("Height","HEIGHT",EmberdeepUiIcons.Height,PauseHeightY,steps=>BoardNudge(steps,0),
-                ()=>EmberdeepPlayArea.Height01,t=>EmberdeepPlayArea.SetHeight01(t,false),EmberdeepPlayArea.HeightSteps,EmberdeepPlayArea.DefaultHeight01,
-                ()=>BoardOffsetLabel(EmberdeepPlayArea.Height-EmberdeepPlayArea.DefaultHeight));
-            pauseDistance=SliderRow("Distance","DISTANCE",EmberdeepUiIcons.Distance,PauseDistanceY,steps=>BoardNudge(0,steps),
-                ()=>EmberdeepPlayArea.Distance01,t=>EmberdeepPlayArea.SetDistance01(t,false),EmberdeepPlayArea.DistanceSteps,EmberdeepPlayArea.DefaultDistance01,
-                ()=>BoardOffsetLabel(EmberdeepPlayArea.Distance-EmberdeepPlayArea.DefaultDistance));
+            pauseHeight=HeightRow(pauseRoot,"Pause",PauseHeightY);
+            pauseDistance=DistanceRow(pauseRoot,"Pause",PauseDistanceY);
             UiIconAt(pauseRoot,EmberdeepUiIcons.Tilt,new Vector3(PauseIconX,PauseTiltY,-.04f),.08f,UiCream);
             pauseFlat=WordButton("Pause board flat",pauseRoot,new Vector3(-.2f,PauseTiltY,0),new Vector2(.36f,.14f),"FLAT",()=>SetBoardTilted(false));
             pauseTilted=WordButton("Pause board tilted",pauseRoot,new Vector3(.2f,PauseTiltY,0),new Vector2(.36f,.14f),"TILTED",()=>SetBoardTilted(true));
@@ -61,29 +59,41 @@ namespace FireRescue
         {
             var face=button.transform.parent.Find(button.name+" face");return face?face.GetComponentInChildren<TextMesh>(true):null;
         }
-        PauseSlider SliderRow(string name,string label,Mesh icon,float y,System.Action<int> nudge,System.Func<float> get01,System.Action<float> live,int steps,
-            float defaultTick,System.Func<string> format)
+        // The board placement rows (pause panel and the in-level settings panel): live through EmberdeepPlayArea.Changed.
+        PauseSlider HeightRow(Transform parent,string prefix,float y)=>SliderRow(parent,prefix,"Height","HEIGHT",EmberdeepUiIcons.Height,y,steps=>BoardNudge(steps,0),
+            ()=>EmberdeepPlayArea.Height01,t=>EmberdeepPlayArea.SetHeight01(t,false),EmberdeepPlayArea.HeightSteps,EmberdeepPlayArea.DefaultHeight01,
+            ()=>BoardOffsetLabel(EmberdeepPlayArea.Height-EmberdeepPlayArea.DefaultHeight),EmberdeepPlayArea.Commit);
+        PauseSlider DistanceRow(Transform parent,string prefix,float y)=>SliderRow(parent,prefix,"Distance","DISTANCE",EmberdeepUiIcons.Distance,y,steps=>BoardNudge(0,steps),
+            ()=>EmberdeepPlayArea.Distance01,t=>EmberdeepPlayArea.SetDistance01(t,false),EmberdeepPlayArea.DistanceSteps,EmberdeepPlayArea.DefaultDistance01,
+            ()=>BoardOffsetLabel(EmberdeepPlayArea.Distance-EmberdeepPlayArea.DefaultDistance),EmberdeepPlayArea.Commit);
+        // One slider row on a panel (parent), named "<prefix> <name> down/up/track/...": icon, label, [-], track, [+], readout.
+        // defaultTick < 0: no tick. commit: saves the value on release (the drag applies it live, unsaved).
+        PauseSlider SliderRow(Transform parent,string prefix,string name,string label,Mesh icon,float y,System.Action<int> nudge,System.Func<float> get01,
+            System.Action<float> live,int steps,float defaultTick,System.Func<string> format,System.Action commit)
         {
-            string key=name.ToLowerInvariant();
-            UiIconAt(pauseRoot,icon,new Vector3(PauseIconX,y,-.04f),.065f,UiCream);
-            var word=Word(pauseRoot,label,new Vector3(PauseLabelX,y,-.04f),.032f,PauseLabelWidth);word.anchor=TextAnchor.MiddleLeft;word.alignment=TextAlignment.Left;
+            string key=prefix+" "+name.ToLowerInvariant();
+            UiIconAt(parent,icon,new Vector3(PauseIconX,y,-.04f),.065f,UiCream);
+            var word=Word(parent,label,new Vector3(PauseLabelX,y,-.04f),.032f,PauseLabelWidth);word.anchor=TextAnchor.MiddleLeft;word.alignment=TextAlignment.Left;
             WorkshopButton down=null,up=null;
-            down=IconButton("Pause "+key+" down",pauseRoot,new Vector3(PauseMinusX,y,0),new Vector2(PauseStepWidth,PauseRowHeight),EmberdeepUiIcons.Minus,()=>StepperPressed(down,()=>nudge(-1)));
-            up=IconButton("Pause "+key+" up",pauseRoot,new Vector3(PausePlusX,y,0),new Vector2(PauseStepWidth,PauseRowHeight),EmberdeepUiIcons.Plus,()=>StepperPressed(up,()=>nudge(1)));
+            down=IconButton(key+" down",parent,new Vector3(PauseMinusX,y,0),new Vector2(PauseStepWidth,PauseRowHeight),EmberdeepUiIcons.Minus,()=>StepperPressed(down,()=>nudge(-1)));
+            up=IconButton(key+" up",parent,new Vector3(PausePlusX,y,0),new Vector2(PauseStepWidth,PauseRowHeight),EmberdeepUiIcons.Plus,()=>StepperPressed(up,()=>nudge(1)));
             // The grab target: the track plus a margin, a pill like the steppers; the bar, fill, default tick and knob on it.
             float centre=(PauseTrackLeft+PauseTrackRight)*.5f,length=PauseTrackRight-PauseTrackLeft;
-            var track=TrackButton("Pause "+key+" track",pauseRoot,new Vector3(centre,y,0),new Vector2(length+.08f,PauseRowHeight));
-            var bar=UiIconAt(pauseRoot,EmberdeepUiIcons.Minus,new Vector3(centre,y,-.035f),1,UiTrack);bar.name="Pause "+key+" track bar";
+            var track=TrackButton(key+" track",parent,new Vector3(centre,y,0),new Vector2(length+.08f,PauseRowHeight));
+            var bar=UiIconAt(parent,EmberdeepUiIcons.Minus,new Vector3(centre,y,-.035f),1,UiTrack);bar.name=key+" track bar";
             bar.transform.localScale=new Vector3(length/.68f,.026f/.14f,1);
-            var fill=UiIconAt(pauseRoot,EmberdeepUiIcons.Minus,new Vector3(PauseTrackLeft,y,-.037f),1,UiFill);fill.name="Pause "+key+" track fill";
-            var tick=UiIconAt(pauseRoot,EmberdeepUiIcons.Minus,new Vector3(Mathf.Lerp(PauseTrackLeft,PauseTrackRight,defaultTick),y,-.039f),1,UiCream);
-            tick.name="Pause "+key+" default tick";tick.transform.localScale=new Vector3(.008f/.68f,.07f/.14f,1);
-            var knob=UiIconAt(pauseRoot,EmberdeepUiIcons.Disc,new Vector3(centre,y,-.042f),1,UiGold);knob.name="Pause "+key+" knob";
+            var fill=UiIconAt(parent,EmberdeepUiIcons.Minus,new Vector3(PauseTrackLeft,y,-.037f),1,UiFill);fill.name=key+" track fill";
+            if(defaultTick>=0)
+            {
+                var tick=UiIconAt(parent,EmberdeepUiIcons.Minus,new Vector3(Mathf.Lerp(PauseTrackLeft,PauseTrackRight,defaultTick),y,-.039f),1,UiCream);
+                tick.name=key+" default tick";tick.transform.localScale=new Vector3(.008f/.68f,.07f/.14f,1);
+            }
+            var knob=UiIconAt(parent,EmberdeepUiIcons.Disc,new Vector3(centre,y,-.042f),1,UiGold);knob.name=key+" knob";
             knob.transform.localScale=new Vector3(PauseKnobWidth,PauseKnobHeight,1);
-            var row=new PauseSlider{Knob=knob.transform,Fill=fill.transform,Value=Word(pauseRoot,"",new Vector3(PauseValueX,y,-.04f),.04f,.26f),Get01=get01,Format=format};
-            row.Slider=new EmberdeepSlider{Name="Pause "+key,Track=track,Space=pauseRoot,Left=PauseTrackLeft,Right=PauseTrackRight,Y=y,Face=-.0275f,
+            var row=new PauseSlider{Knob=knob.transform,Fill=fill.transform,Value=Word(parent,"",new Vector3(PauseValueX,y,-.04f),.04f,.26f),Get01=get01,Format=format};
+            row.Slider=new EmberdeepSlider{Name=key,Track=track,Space=parent,Left=PauseTrackLeft,Right=PauseTrackRight,Y=y,Face=-.0275f,
                 HalfHeight=PauseRowHeight*.5f+.01f,Steps=steps,Get01=get01,
-                Drag01=t=>{live(t);RefreshBoardControls();},Commit=()=>{EmberdeepPlayArea.Commit();if(Feedback)Feedback.Impact(false);RefreshBoardControls();}};
+                Drag01=t=>{live(t);RefreshPlacementControls();},Commit=()=>{commit();if(Feedback)Feedback.Impact(false);RefreshPlacementControls();}};
             EnsureHandMenu();handMenu.AddSlider(row.Slider);
             return row;
         }
@@ -106,14 +116,16 @@ namespace FireRescue
             if(height!=0)EmberdeepPlayArea.NudgeHeight(height);
             if(distance!=0)EmberdeepPlayArea.NudgeDistance(distance);
             if(Feedback)Feedback.Impact(false);
-            RefreshBoardControls();
+            RefreshPlacementControls();
         }
         void SetBoardTilted(bool tilted)
         {
             heldStepper=null;
             if(EmberdeepPlayArea.Tilted!=tilted){EmberdeepPlayArea.SetTilted(tilted);if(Feedback)Feedback.Impact(false);}
-            RefreshBoardControls();
+            RefreshPlacementControls();
         }
+        // Whichever panel shows the rows (pause or settings).
+        void RefreshPlacementControls(){RefreshBoardControls();RefreshSettingsPanel();}
         // Tests and scripts: the same steps the stepper buttons take.
         public void PauseNudgeHeight(int steps){if(PauseOpen)BoardNudge(steps,0);}
         public void PauseNudgeDistance(int steps){if(PauseOpen)BoardNudge(0,steps);}
@@ -151,12 +163,12 @@ namespace FireRescue
         }
         // Hold to repeat: the hand that pressed keeps its pinch closed with its ray on the stepper (desktop: the mouse button
         // held over it). Any release, a ray that leaves, or the panel closing ends the hold. Also, once per frame while the
-        // pause panel shows: a fingertip on a slider's track drags it (the panel is usually out of reach, ~1 m away).
+        // pause or settings panel shows: a fingertip on a slider's track drags it (the panel is usually out of reach, ~1 m away).
         void TickBoardStepper()
         {
             PokeBoardSliders();
             if(!heldStepper)return;
-            if(!PauseOpen || !heldStepper.gameObject.activeInHierarchy || !handMenu){heldStepper=null;stepperHold.Release();return;}
+            if(!(PauseOpen || SettingsOpen) || !heldStepper.gameObject.activeInHierarchy || !handMenu){heldStepper=null;stepperHold.Release();return;}
             bool hovered=handMenu.IsHovered(heldStepper),held=false;
             if(heldHand>=0 && heldHand<2){var hand=interfacePhysical[heldHand];held=hand.Tracked && hand.Pinch<HeldPinch && hovered;}
             if(!held && !Player.IsXR)held=Mouse.current!=null && Mouse.current.leftButton.isPressed && hovered;
@@ -166,7 +178,7 @@ namespace FireRescue
         }
         void PokeBoardSliders()
         {
-            if(!Player.IsXR || !handMenu || !PauseOpen || !hands)return;
+            if(!Player.IsXR || !handMenu || !(PauseOpen || SettingsOpen) || !hands)return;
             for(int hand=0;hand<2;hand++)
             {
                 var tip=Vector3.zero;

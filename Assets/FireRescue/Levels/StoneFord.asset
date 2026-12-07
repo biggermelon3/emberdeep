@@ -1,0 +1,650 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cabf1f12b60c2ee4ca2ba7196436dc59, type: 3}
+  m_Name: StoneFord
+  m_EditorClassIdentifier: FireRescue.Runtime::FireRescue.EmberdeepLevelAsset
+  Id: stone-ford
+  NameEn: STONE FORD
+  NameZh: "\u77F3\u6EE9\u6E21"
+  ChipEn: RIVER
+  ChipZh: "\u6CB3\u6D41"
+  ChipIcon: 0
+  Lesson: 6
+  Notes: 'Stage 5, incident 4: STONE FORD, rivers and rocks (LEVELS 2026-12-03) A
+    river runs down the field from the back edge and bends out at the front; a ridge
+    of rocks cuts most of the right side in two. Fire never crosses either, so the
+    board is three pockets: the left grove (two fires), the right front (two fires:
+    the tray''s one tower takes them at the bell) and the right back (a fire by the
+    sheep). The right front can only reach the back through the gaps beside the rocks.
+    Calm, so the lesson is the board''s shape alone. Without the river and rocks
+    (all trees) the same nine players take ~1.5x as long (41.7 s against 27.7, with
+    the flock waiting behind the grove since cs:416). The river''s top bends one
+    column left: straight back up its column it ran within 1.0 of the weathervane''s
+    spot (kept clear on calm levels too) and stopped at the field''s edge (EmberdeepHexBoard
+    keep-outs). No sheep lane beside it for the same reason (.75 from a home). JAGGED
+    2026-12-04: a bay in the left grove''s front, the front-right corner and the
+    tree beside the river''s top bend cut (21 -> 18 trees). Not the back-left corner
+    tree: without it the fire takes another order, the bot needs 46 s and the board
+    without river and rocks only 31 s (the river stops mattering). Not the tree beside
+    it either: that left the corner tree with only the grove''s back fire to catch
+    from, and the last idle catch (80 s, the frame the starting fires char: TreeBurn
+    is 8 catches) went another way than the forecast said. Re-cut after the waiting
+    flock (cs:416): the first pick (both left front tiles and the back-right corner)
+    left one of the nine players at 49 s against par 45; catch 11 on that map made
+    the river worth only 1.15x. tower v2 (2026-12-04): was (5,0,Right), a red corner
+    between the right-front fires
+
+    Tile-centre towers (ember-towers3 2026-12-05):
+    (6,1) tree -> clearing, its fires (6,0) and (5,0) moved to (4,1) and (4,2). Hint
+    (6,1) (amber). Par 45 -> 50 (nine 30.6 s); the river and rocks still matter (no
+    breaks: 47.4 s median, 1.55x). Old hint: corner (7,0) BackRight.'
+  Columns: 8
+  FieldLines: 7
+  Tiles:
+  - Column: 0
+    Row: 0
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 2
+    Row: 0
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 4
+    Row: 0
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 6
+    Row: 0
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 3
+    Row: 0
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: 0
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 0
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 2
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 1
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 1
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: 1
+    Kind: 2
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 1
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 3
+    Row: 1
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: -1
+    Yaw: 0
+  - Column: 5
+    Row: 1
+    Kind: 4
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: 1
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 0
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 1
+    Height: 0
+    Yaw: 0
+  - Column: 2
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 1
+    Height: -1
+    Yaw: 0
+  - Column: 6
+    Row: 2
+    Kind: 4
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 1
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 3
+    Row: 2
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: 2
+    Kind: 0
+    Field: 1
+    Burning: 1
+    Height: 1
+    Yaw: 0
+  - Column: 0
+    Row: 3
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 2
+    Row: 3
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 6
+    Row: 3
+    Kind: 0
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 0
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 2
+    Row: -1
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 4
+    Row: -1
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 6
+    Row: -1
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 8
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -1
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 1
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 3
+    Row: -1
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: -1
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: -1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 8
+    Row: 0
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -1
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 1
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 7
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 9
+    Row: 0
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 8
+    Row: 1
+    Kind: 6
+    Field: 1
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -1
+    Row: 1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 9
+    Row: 1
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: -2
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 8
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -1
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 9
+    Row: 2
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 4
+    Row: 3
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 8
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: -1
+    Row: 3
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 1
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 3
+    Row: 3
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 5
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 7
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 9
+    Row: 3
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 0
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 2
+    Row: 4
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 4
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 6
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 8
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: 1
+    Row: 4
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 3
+    Row: 4
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 5
+    Row: 4
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 7
+    Row: 4
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 0
+    Row: 5
+    Kind: 6
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 2
+    Row: 5
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 4
+    Row: 5
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 6
+    Row: 5
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 1
+    Yaw: 0
+  - Column: 8
+    Row: 5
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: -1
+    Row: 5
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: 1
+    Row: 5
+    Kind: 4
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: 3
+    Row: 5
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: 5
+    Row: 5
+    Kind: 5
+    Field: 1
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 7
+    Row: 5
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: 0
+    Row: 6
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 2
+    Yaw: 0
+  - Column: 2
+    Row: 6
+    Kind: 5
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: 6
+    Row: 6
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: 8
+    Row: 6
+    Kind: 6
+    Field: 0
+    Burning: 0
+    Height: 3
+    Yaw: 0
+  - Column: -1
+    Row: 4
+    Kind: 6
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -2
+    Row: 3
+    Kind: 6
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  - Column: -2
+    Row: 4
+    Kind: 6
+    Field: 1
+    Burning: 0
+    Height: 0
+    Yaw: 0
+  SheepHomes:
+  - {x: -2.9877875, y: 7.5}
+  - {x: 0.9959291, y: 7.5}
+  - {x: 1.9918582, y: 7.5}
+  - {x: 2.9877875, y: 7.5}
+  CabinSpots:
+  - {x: 4.75, y: 5.25}
+  CabinSpotYaws: []
+  Seed: 16569
+  AutoRiverSide: 0
+  TreeCatch: 10
+  TreeBurn: 80
+  StartHeat: 100
+  BurnLimit: 5
+  Wind:
+    Degrees: 0
+    Strength: 0
+    ShiftAt: 0
+    ShiftDegrees: 0
+    ShiftStrength: 0
+  Towers: 1
+  Fan: 0
+  TowerHints:
+  - Column: 6
+    Row: 1
+  Hour: 15
+  Par: 45
+  Star2MaxBurnt: 0
+  MinSheep: 0
+  ClearCoins: 125
+  SheepCoins: 70

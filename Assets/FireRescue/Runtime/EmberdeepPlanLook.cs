@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace FireRescue
 {
@@ -11,7 +10,8 @@ namespace FireRescue
     // All board-local: three shader globals read by the V2 surface, particle and creek shaders (no post pass, Quest 2),
     // plus FireRescueVfx.SetFrozen and a stopped environment clock. Pieces, sheep, the rim UI and the forecast rings use
     // other shaders, so they stay in colour: what you can touch in Plan is what keeps its colour.
-    // Also owns the rim hourglass (§11b Plan): next to the bell, its sand frozen mid-fall, running during the countdown.
+    // (It also owned a rim hourglass by the token until the owner's playtest round 2, 2026-12-05: decoration only, it ran
+    // out over the 3 s countdown and duplicated the bell's digit. Removed.)
     [DefaultExecutionOrder(10040)]
     public sealed class EmberdeepPlanLook : MonoBehaviour
     {
@@ -20,8 +20,6 @@ namespace FireRescue
         FireRescueGame game;
         float clock,grade,floodClock=-1,stopClock=-1;bool wasPlanning;
         AudioSource hum,crackle,oneShot;
-        Transform hourglass,sandTop,sandBottom,sandStream;Renderer glass;Material clay,veil;MaterialPropertyBlock block;
-        int hourglassVersion=-1;
 
         public bool Planning {get;private set;}
         public float Grade=>grade;
@@ -31,11 +29,10 @@ namespace FireRescue
         public float HumVolume=>hum?hum.volume:0;
         public float CrackleVolume=>crackle?crackle.volume:0;
         public int Whooshes {get;private set;}
-        public Transform Hourglass=>hourglass;
 
         public void Initialize(FireRescueGame owner)
         {
-            game=owner;block=new MaterialPropertyBlock();
+            game=owner;
             hum=Voice("Plan hum",true,HumClip,0);crackle=Voice("Fire crackle bed",true,CrackleClip,0);oneShot=Voice("Plan whoosh",false,null,1);
         }
         AudioSource Voice(string name,bool loop,AudioClip clip,float volume)
@@ -77,7 +74,6 @@ namespace FireRescue
             float crackleTarget=live && run.Phase==FirePhase.Fighting?EmberdeepPieceTuning.CrackleVolume*Mathf.Clamp01((run.Burning+run.GrassBurning*.5f)/6f):0;
             if(hum){hum.volume=Mathf.MoveTowards(hum.volume,humTarget,dt*(Planning?.4f:.8f));hum.transform.position=centre;}
             if(crackle){crackle.volume=Mathf.MoveTowards(crackle.volume,crackleTarget,dt*.25f);crackle.transform.position=centre;}
-            TickHourglass(run,dt);
         }
         static Vector3 FieldCentre(FireRun run)
         {
@@ -85,82 +81,12 @@ namespace FireRescue
             return new Vector3(0,0,run.Trees.Length>0?z/run.Trees.Length:6);
         }
 
-        // ---- Hourglass (rim, next to the bell) ------------------------------------------------------------------------
-        const float GlassHeight=.064f,GlassRadius=.017f,PlanSand=.62f; // m (x rim UI scale)
-        void TickHourglass(FireRun run,float dt)
-        {
-            var hud=game.RimHud;bool show=Planning && hud && hud.Built && hud.BellVisible;
-            if(!show){if(hourglass && hourglass.gameObject.activeSelf)hourglass.gameObject.SetActive(false);return;}
-            if(!hourglass)BuildHourglass();
-            if(!hourglass.gameObject.activeSelf)hourglass.gameObject.SetActive(true);
-            if(hourglassVersion!=hud.BoardVersion+(EmberdeepWaterHand.Left?0:100000) || hourglass.parent!=game.Arena)
-            {
-                hourglassVersion=hud.BoardVersion+(EmberdeepWaterHand.Left?0:100000);
-                var layout=EmberdeepRimHud.LayoutFor(hud.Board,EmberdeepWaterHand.Left?1:-1);
-                hourglass.SetParent(game.Arena,false);
-                hourglass.localPosition=layout.Hourglass; // the token's corner (the bell floats over the field since 2026-11-22)
-                hourglass.localScale=Vector3.one*layout.UnitsPerMetre;
-            }
-            var cam=game.Player?game.Player.ViewCamera:Camera.main;
-            if(cam)
-            {
-                var flat=Vector3.ProjectOnPlane(cam.transform.position-hourglass.position,game.Arena.up);
-                if(flat.sqrMagnitude>1e-6f)hourglass.rotation=Quaternion.LookRotation(-flat,game.Arena.up);
-            }
-            // Plan: sand frozen mid-fall. Countdown: it runs out with the count.
-            bool counting=run.CountdownRemaining>=0;
-            float top=counting?PlanSand*Mathf.Clamp01(run.CountdownRemaining/3f):PlanSand;
-            float h=GlassHeight*.5f;
-            sandTop.localScale=new Vector3(GlassRadius*1.5f,h*.8f,GlassRadius*1.5f)*Mathf.Sqrt(Mathf.Max(.02f,top));
-            sandTop.localPosition=Vector3.up*(h*1.45f-(1-top)*h*.35f);
-            float bottom=1-top+.2f;
-            sandBottom.localScale=new Vector3(GlassRadius*1.6f,h*.7f*bottom,GlassRadius*1.6f);
-            sandBottom.localPosition=Vector3.up*(h*.08f+h*.35f*bottom);
-            sandStream.gameObject.SetActive(top>.02f);
-            // Frozen: the stream holds still; counting: it trickles.
-            float wobble=counting?.85f+.3f*Mathf.PerlinNoise(Time.unscaledTime*9,0):1;
-            sandStream.localScale=new Vector3(.0016f*wobble,h*.42f,.0016f*wobble);
-        }
-        void BuildHourglass()
-        {
-            var tutorial=Resources.Load<Shader>("EmberdeepTutorial");var veilShader=Resources.Load<Shader>("EmberdeepOutcomeVeil");
-            clay=tutorial?new Material(tutorial){name="Hourglass clay"}:new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            veil=veilShader?new Material(veilShader){name="Hourglass glass"}:null;
-            hourglass=new GameObject("Rim hourglass").transform;hourglass.SetParent(game.Arena,false);
-            float h=GlassHeight*.5f;var wood=new Color(.46f,.29f,.15f);var sand=new Color(.95f,.78f,.45f);
-            Part("Hourglass base",PrimitiveType.Cylinder,Vector3.up*.002f,new Vector3(.04f,.002f,.04f),wood);
-            Part("Hourglass cap",PrimitiveType.Cylinder,Vector3.up*(GlassHeight+.006f),new Vector3(.04f,.002f,.04f),wood);
-            for(int i=0;i<3;i++)
-            {
-                float a=i*Mathf.PI*2/3;
-                Part("Hourglass post",PrimitiveType.Cylinder,new Vector3(Mathf.Cos(a)*.017f,h+.004f,Mathf.Sin(a)*.017f),new Vector3(.003f,h,.003f),wood);
-            }
-            sandTop=Part("Sand top",PrimitiveType.Sphere,Vector3.zero,Vector3.one*.01f,sand).transform;
-            sandBottom=Part("Sand bottom",PrimitiveType.Sphere,Vector3.zero,Vector3.one*.01f,sand).transform;
-            sandStream=Part("Sand stream",PrimitiveType.Cylinder,Vector3.up*(h+.004f),Vector3.one*.002f,sand).transform;
-            if(veil)
-            {
-                veil.SetColor("_Color",new Color(.85f,.95f,1,.2f));
-                for(int i=0;i<2;i++)
-                {
-                    var bulb=Part(i==0?"Glass top":"Glass bottom",PrimitiveType.Sphere,Vector3.up*(i==0?h*1.5f+.004f:h*.5f+.004f),new Vector3(GlassRadius*2,h*1.05f,GlassRadius*2),Color.white);
-                    glass=bulb.GetComponent<Renderer>();glass.sharedMaterial=veil;glass.SetPropertyBlock(null);
-                }
-            }
-        }
-        GameObject Part(string name,PrimitiveType type,Vector3 at,Vector3 scale,Color color)
-        {
-            var go=GameObject.CreatePrimitive(type);go.name=name;go.transform.SetParent(hourglass,false);go.transform.localPosition=at;go.transform.localScale=scale;
-            var c=go.GetComponent<Collider>();c.enabled=false;Destroy(c);
-            var r=go.GetComponent<Renderer>();r.sharedMaterial=clay;r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
-            block.Clear();block.SetColor("_BaseColor",color);r.SetPropertyBlock(block);return go;
-        }
-
         // ---- Audio, synthesized once ----------------------------------------------------------------------------------
         static AudioClip humClip,crackleClip,whooshClip;
         static AudioClip HumClip=>humClip?humClip:humClip=Loop("Plan hum",4,t=>
             (Mathf.Sin(2*Mathf.PI*55*t)*.55f+Mathf.Sin(2*Mathf.PI*82.5f*t)*.25f+Mathf.Sin(2*Mathf.PI*110.5f*t)*.12f)*(.75f+.25f*Mathf.Sin(2*Mathf.PI*.5f*t))*.5f);
-        static AudioClip CrackleClip
+        // Public: the collection menu's Emberdeep crystal carries this bed as its level sound.
+        public static AudioClip CrackleClip
         {
             get
             {
@@ -201,10 +127,6 @@ namespace FireRescue
         }
 
         void OnDisable(){ResetGlobals();if(game && game.Effects)game.Effects.SetFrozen(false);}
-        void OnDestroy()
-        {
-            ResetGlobals();
-            if(hourglass)Destroy(hourglass.gameObject);if(clay)Destroy(clay);if(veil)Destroy(veil);
-        }
+        void OnDestroy()=>ResetGlobals();
     }
 }

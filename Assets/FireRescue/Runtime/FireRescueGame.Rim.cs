@@ -11,10 +11,10 @@ namespace FireRescue
         bool RimUi=>Run.SpellMode;
         public bool PauseOpen {get;private set;}
         public bool LevelSelectOpen {get;private set;}
-        // Screens that freeze the board the way the shop does.
-        bool RimBlocksPlay=>RimUi && (PauseOpen || LevelSelectOpen);
+        // Screens that freeze the board the way the shop does (settings: FireRescueGame.Settings.cs).
+        bool RimBlocksPlay=>RimUi && (PauseOpen || LevelSelectOpen || SettingsOpen);
         // §11b: the ray is off in Plan and Fight unless a panel is up.
-        public bool RayAllowed=>!RimUi || QuitConfirmationOpen || ShopOpen || PauseOpen || LevelSelectOpen
+        public bool RayAllowed=>!RimUi || QuitConfirmationOpen || ShopOpen || PauseOpen || LevelSelectOpen || SettingsOpen
             || (Run.Phase!=FirePhase.Preparing && Run.Phase!=FirePhase.Fighting);
 
         public EmberdeepRimHud RimHud {get;private set;}

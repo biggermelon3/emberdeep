@@ -4,94 +4,112 @@ using UnityEngine;
 
 namespace FireRescue
 {
-    public enum FirePieceKind { Tower, Excavator, Plane }
-    // Why a piece can't go on a square; the placement ghost shows it.
-    public enum FirePlaceBlock { None, Phase, NoSquare, Burning, Occupied, Spent }
+    // One placement system (ember-towers3, 2026-12-05): the water tower. The excavator and the plane were cut for the store
+    // build (owner 2026-11-22; no level has handed them out since) and their code went with tile-centre towers.
+    public enum FirePieceKind { Tower }
+    // Why a tower can't go on a spot; the placement ghost shows it.
+    public enum FirePlaceBlock { None, Phase, NoSpot, Burning, Occupied, Spent }
+    // Tower v2 (owner 2026-12-04, D3): what a tower set on a spot faces right now (FireRun.TowerRiskAt). Doomed: a
+    // neighbouring tile burns (it would burn the tower down). AtRisk: one of the fire's next forecast catches lands on its
+    // tile or a neighbouring one (since 2026-12-06). Placement is allowed either way; the ghost shows it (red / amber).
+    public enum TowerRisk { Safe, AtRisk, Doomed }
 
     // LoopSpec §5-§6 + the Plan bits of §11b (workstream L3): every piece, Plan-look and piece-upgrade number in one
     // block. All values are *tune*. Pieces exist in the Emberdeep (goddess) flow only; the legacy tool flow keeps its
     // pre-placed spray-to-fill reservoirs (§11).
     public static class EmberdeepPieceTuning
     {
-        // ---- Squares ----------------------------------------------------------------------------------------
-        // Pieces stand on the board's squares: the gaps between four trees (where grass grows and the old towers
-        // stood), plus a ring half a square outside the field on the left, right and back. A front ring would sit in
-        // the creek and the sheep refuge, so there is none.
-        public const float BurningSquareRadius=.5f; // burning fuel this close (the square's own grass) makes it a burning square
-        public const float CabinKeepOut=.9f, SheepKeepOut=.45f; // a waiting sheep's home is ~.48 behind the back squares
+        // ---- Spots (ember-towers3 2026-12-05, owner items 13 + 14) ---------------------------------------------------
+        // A tower stands in the MIDDLE of a tile with no tree, cabin or water (FireRun.Spots, round 3 2026-12-05): a field
+        // clearing, grass, lawn or rock tile, or a border lawn or rock tile within two rings of the field, never the front
+        // apron (tray, sheep bank, pump) nor rim decor. One tile, one height: the tower stands on its tile's top. Before
+        // this it stood on tile corners (between three trees), and the field's rim had none.
+        public const float BurningSpotRadius=.6f; // a burning sheep this close (on the tile: the apothem is .575) makes it a burning spot
+        public const float CabinKeepOut=.6f;      // a cabin keeps towers off the tile it stands on (a cabin TILE is never a spot);
+                                                  // .9 until the headset check 2026-12-06 also took the tile next to STONE FORD's
+        public const float SheepKeepOut=.6f;      // a waiting or running sheep on the tile takes it
+        public const float VaneKeepOut=EmberdeepHexBoard.VaneKeepOut; // rocks and decor keep this far; a tower only the vane's own tile
 
-        // ---- Water tower (arrives full, rains once on its own) --------------------------------------------------
-        public const float TowerRadius=2.4f, TowerRadiusPerLevel=.4f, TowerSeconds=4, TowerRainPerSecond=35;
+        // ---- Water tower (arrives full, rains once on its own; burns down when fire reaches the tiles round it) ------
+        // Tile centres (2026-12-05): 2.1 rains on its own tile and the 12 nearest (the 6 neighbours at 1.15 and the next 6
+        // at 1.99; the ring after is 2.30 out), the count the corner towers had at 2.3. Measured flat (FireRun.InRain: the
+        // shower is a column), so a raised or sunken tile is in or out by where it stands, not by its height.
+        public const float TowerRadius=2.1f, TowerRadiusPerLevel=.4f, TowerSeconds=4, TowerRainPerSecond=35;
         public const float TowerWetness=EmberdeepBoardTuning.FullSoak; // soaks like palm water: 8 s of protection after
-        public const float RainHeight=.7f; // sim point of the rain (tree anchor height), so the radius is the radius on the trees
-
-        // ---- Excavator --------------------------------------------------------------------------------------
-        public const int ExcavatorMaxSquares=4;          // N squares drawn after its own
-        public const float ExcavatorSquaresPerSecond=1;  // slow on purpose: start it early
-        public const float DugBlockRadius=.4f;           // a catch whose path passes this close to a dug line never happens
-        public const float DugClearRadius=.35f;          // fuel this close to a dug line is cleared (dirt, not charred)
-
-        // ---- Plane drop -------------------------------------------------------------------------------------
-        public const float PlaneDelaySeconds=3, PlaneSpeed=7.5f, PlaneHalfWidth=.75f, PlaneWater=140, PlaneLeadIn=3;
-        public const float PlaneHeight=4.2f;            // flight height (arena units) for the view
-        public const float PlanePerSheep=.5f, PlanePerCombo=.25f; // earned in the fight, like a killstreak
-        public const int PlaneComboStep=3;               // every 3rd tree in a chain charges PlanePerCombo
-        public const float PointRadius=.05f;             // strip water hits exactly the fuel under it
+        public const float PointRadius=.05f; // the rain lands on each fuel and sheep in its column: a splash this wide on each
+        public const float RainHeight=.7f; // the rain point's height over the tile (tree anchor height): sounds and splashes
+        // Tower v2 (owner 2026-12-04, D3: a defensive placement, not place-and-win). Fire entering its radius sets it off:
+        // it creaks and shakes for TowerWindUpSeconds, then rains the full TowerSeconds. Burning tiles among its (up to six)
+        // neighbouring tiles drain its health: TowerBurnSeconds[n-1] from full to destroyed with n of them burning; a
+        // burning sheep on its tile counts as one, TowerMaxBurners at most. At 0 it collapses to a charred stump: the rain
+        // stops, and the stump stays on its tile for the rest of the level. Nothing heals it; water on the burning tiles
+        // only stops the damage (they stop burning).
+        // Placed ahead of the fire (fire in its radius, none next to it) it rains the full 4 s before the next catch can
+        // reach its neighbours (catches come every 6 s or more on every level, and the rain soaks them). Dropped in next to
+        // burning tiles it dies in the wind-up or after a sliver of rain: with one, at 1.5 s = .75 s wind-up + .75 s of rain
+        // (19% of a full rain); with two 1.2 s (11%); with three 1 s (6%); four or more fall in the wind-up.
+        // Tuning (2026-12-04): the owner's first numbers were ~3 s with one, ~1 s with three. On the real levels nearly every
+        // red spot has ONE burning neighbour (the starting fires stand alone), and 3 s gave such a tower .75 + 2.25 s = 56%
+        // of its rain before it fell; 1.5 s keeps it to a sliver. Tile centres (2026-12-05) have six neighbours, not three
+        // tiles at a corner: four to six burning go on down by .1 s each (.9, .8, .7), all inside the wind-up.
+        public const float TowerWindUpSeconds=.75f;
+        public static readonly float[] TowerBurnSeconds={1.5f,1.2f,1,.9f,.8f,.7f};
+        public const int TowerMaxBurners=6;
 
         // ---- Upgrades (§7) ----------------------------------------------------------------------------------
         public static readonly int[] SlotPrices={120,240};     // SLOT: +1 tower on every level that hands out pieces
         public static readonly int[] TowerPrices={80,160,260}; // TOWER: +TowerRadiusPerLevel rain radius
 
         // ---- Plan look (§6, EmberdeepPlanLook) -------------------------------------------------------------------
-        public const float Grade=1;              // strength of the whitish grade while time is stopped
+        public const float Grade=.15f;              // strength of the whitish grade while time is stopped
         public const float FloodSeconds=.9f;     // colour floods back from the board centre when the fire resumes
         public const float FloodEdge=.05f;       // m, the soft, warm front of the flood
         public const float FloodReach=.75f;      // m, a radius past the farthest board corner from the centre
         public const float ParticleGrade=.3f;    // the frozen fire keeps most of its colour (it is the thing to read)
         public const float WarmupSeconds=.7f;    // fire and smoke are simulated this long before they freeze
-        public const float HumVolume=.16f, CrackleVolume=.11f, WhooshVolume=.55f, PlaneVolume=.6f;
+        public const float HumVolume=.16f, CrackleVolume=.11f, WhooshVolume=.55f;
     }
 
-    // One level's pieces, keyed by IncidentIndex (never Stage: the palm-lesson count is changing).
+    // One level's pieces: its towers (EmberdeepLevel.Pieces).
     public readonly struct FirePieceSet
     {
-        public readonly int Towers, Excavators;
-        public readonly bool Plane; // earnable in the fight
-        public FirePieceSet(int towers,int excavators,bool plane){Towers=towers;Excavators=excavators;Plane=plane;}
-        public bool Any=>Towers>0 || Excavators>0 || Plane;
+        public readonly int Towers;
+        public FirePieceSet(int towers){Towers=towers;}
+        public bool Any=>Towers>0;
+        public override string ToString()=>Towers+" towers";
     }
 
     public sealed partial class FireRun
     {
         // Keyed by IncidentIndex: the incident stages' sets, authored with the levels (EmberdeepLevels, workstream LV).
-        public static readonly FirePieceSet[] PieceSets=EmberdeepLevels.IncidentPieceSets();
+        public static FirePieceSet[] PieceSets=>EmberdeepLevels.IncidentPieceSets();
         public sealed class Piece
         {
             public FirePieceKind Kind;
-            public int Square=-1; // -1 while in the tray
-            public bool Placed=>Square>=0;
-            // Tower
-            public bool Raining, Used;
-            public float RainRemaining;
-            // Excavator: the drawn line (squares after its own, in order) and how far it has driven it.
-            public readonly List<int> Line=new List<int>();
-            public bool LineDone, Driving, Finished;
-            public int Driven;
-            public float DriveClock;
+            public int Spot=-1; // index into Spots; -1 while in the tray
+            public bool Placed=>Spot>=0;
+            // Used: it went off (wind-up, rain) or burnt down; it never goes off again. Tower v2 (2026-12-04): Health 1 -> 0
+            // while tiles next to it burn (Burners of them last tick); Destroyed at 0 (the stump). RainedSeconds: how much of
+            // its TowerSeconds it got to rain.
+            public bool Raining, Used, Winding, Destroyed;
+            public float RainRemaining, WindUpRemaining, Health=1, RainedSeconds;
+            public int Burners;
+            public bool Damaged=>Health<1;
         }
-        public enum PlaneStage { None, Marked, Flying }
 
         public Piece[] Pieces { get; private set; }=Array.Empty<Piece>();
-        // Square centres (arena units, y 0), row-major: SquareColumns across, SquareRows deep.
-        public Vector3[] Squares { get; private set; }=Array.Empty<Vector3>();
-        public int SquareColumns { get; private set; }
-        public int SquareRows { get; private set; }
+        // Tower spots: tile centres (arena units, y the tile's lift), front to back, then left to right.
+        public Vector3[] Spots { get; private set; }=Array.Empty<Vector3>();
+        int[] spotTile=Array.Empty<int>(),tileSpot=Array.Empty<int>(),spotField=Array.Empty<int>();int[][] spotNeighbours=Array.Empty<int[]>();
+        // Board tiles the view keeps for its rim decor (lanterns, rim bushes, grove trees: FireRescueGame.DressBoard): a
+        // tower never stands there. Kept per board, so a rebuilt board starts clear until its decor is placed again.
+        EmberdeepHexBoard blockedBoard;readonly HashSet<int> blockedTiles=new HashSet<int>();
         public FirePieceSet PieceSet=>!BoardRules || IsPalmLesson?default:Level!=null?Level.Pieces:PieceSets[Mathf.Clamp(IncidentIndex,0,PieceSets.Length-1)];
-        public bool HasPieces=>Pieces.Length>0 || PieceSet.Plane;
+        public bool HasPieces=>Pieces.Length>0;
         public int PiecesInTray { get { int n=0; foreach(var p in Pieces) if(!p.Placed)n++; return n; } }
-        public event Action<int> TowerRained;       // piece index
-        public event Action<int,int> ExcavatorDug;  // piece index, square reached
-        public event Action PlaneArrived;           // the plane starts its run over the board
+        public event Action<int> TowerCreaked;      // piece index: fire entered its radius, the wind-up starts
+        public event Action<int> TowerRained;       // piece index: the rain starts (after the wind-up)
+        public event Action<int> TowerFell;         // piece index: burnt down to a stump
 
         // ---- Upgrades -----------------------------------------------------------------------------------------
         public int SlotLevel { get; private set; }
@@ -103,7 +121,8 @@ namespace FireRescue
         public int TowerUpgradeCost=>TowerLevel<TowerLevels?EmberdeepPieceTuning.TowerPrices[TowerLevel]:0;
         // Playtest 2026-11-22: SLOT and TOWER were for sale before the player had ever seen a tower. Both stay locked until
         // the level that introduces towers: in its Plan (the tray shows them), or for good once it has been cleared.
-        public static readonly int TowerStage=Mathf.Max(0,Array.FindIndex(EmberdeepLevels.Stages,l=>l.Pieces.Towers>0));
+        // The first level of the campaign with towers in its tray (position: an unlock).
+        public static int TowerStage=>Mathf.Max(0,Array.FindIndex(EmberdeepLevels.Stages,l=>l.Pieces.Towers>0));
         public bool TowersIntroduced=>Stage>=TowerStage || HighestUnlockedStage>TowerStage;
         public bool CanUpgradeSlot=>GemMode && InSupply && !Supply.Locked && !NeedsMagicUpgrade && TowersIntroduced && SlotUpgradeCost>0 && Coins>=SlotUpgradeCost;
         public bool CanUpgradeTower=>GemMode && InSupply && !Supply.Locked && !NeedsMagicUpgrade && TowersIntroduced && TowerUpgradeCost>0 && Coins>=TowerUpgradeCost;
@@ -112,80 +131,124 @@ namespace FireRescue
         {
             if(!CanUpgradeSlot)return false;
             Coins-=SlotUpgradeCost;SlotLevel++;
-            if(Phase==FirePhase.Preparing && PieceSet.Towers+PieceSet.Excavators>0)AddPiece(FirePieceKind.Tower);
-            return true;
+            if(Phase==FirePhase.Preparing && PieceSet.Towers>0)AddTower();
+            CampaignBoundary();return true;
         }
         public bool BuyTowerUpgrade()
         {
             if(!CanUpgradeTower)return false;
-            Coins-=TowerUpgradeCost;TowerLevel++;version++;return true;
+            Coins-=TowerUpgradeCost;TowerLevel++;version++;CampaignBoundary();return true;
         }
         void ResetPieceUpgrades(){SlotLevel=TowerLevel=0;}
-        void ResetPieces(){Pieces=Array.Empty<Piece>();Squares=Array.Empty<Vector3>();SquareColumns=SquareRows=0;cutCount=0;dug.Clear();ResetPlane();PlaneCharge01=0;}
+        void ResetPieces(){Pieces=Array.Empty<Piece>();Spots=Array.Empty<Vector3>();spotTile=tileSpot=spotField=Array.Empty<int>();spotNeighbours=Array.Empty<int[]>();}
 
         // After the trees, grass, cabins and sheep of a new level are built (StartStage).
         void BuildPieces()
         {
-            ResetPieces();planeSheep=0;planeCombo=0;
+            ResetPieces();
             var set=PieceSet;if(!set.Any)return;
-            int columns=FieldColumns,rows=FieldRows; // the field grid: an authored level can have clearings
-            if(columns<1 || rows<1)return;
-            SquareColumns=columns+1;SquareRows=rows;Squares=new Vector3[SquareColumns*SquareRows];
-            float half=EmberdeepBoardLayout.ColumnSpacing*.5f,halfRow=EmberdeepBoardLayout.RowSpacing*.5f;
-            for(int h=0;h<rows;h++)for(int g=0;g<=columns;g++)
-            {
-                // Between tree columns g-1 and g (outside the field at the ends), behind tree row h.
-                float x=g==0?FieldX(0)-half:g==columns?FieldX(columns-1)+half:(FieldX(g-1)+FieldX(g))*.5f;
-                Squares[h*SquareColumns+g]=new Vector3(x,0,FieldZ(h)+halfRow);
-            }
+            BuildSpots();if(Spots.Length==0)return;
             var list=new List<Piece>();
-            int towers=set.Towers+(set.Towers+set.Excavators>0?SlotLevel:0);
+            int towers=set.Towers+SlotLevel;
             for(int i=0;i<towers;i++)list.Add(new Piece{Kind=FirePieceKind.Tower});
-            for(int i=0;i<set.Excavators;i++)list.Add(new Piece{Kind=FirePieceKind.Excavator});
             Pieces=list.ToArray();
         }
-        void AddPiece(FirePieceKind kind)
+        void AddTower()
         {
-            var list=new List<Piece>(Pieces);
-            int at=kind==FirePieceKind.Tower?list.FindLastIndex(p=>p.Kind==FirePieceKind.Tower)+1:list.Count;
-            list.Insert(at,new Piece{Kind=kind});Pieces=list.ToArray();
+            var list=new List<Piece>(Pieces){new Piece{Kind=FirePieceKind.Tower}};Pieces=list.ToArray();
         }
 
-        // ---- Squares ------------------------------------------------------------------------------------------
-        public bool ValidSquare(int square)=>square>=0 && square<Squares.Length;
-        public int SquareColumn(int square)=>SquareColumns>0?square%SquareColumns:0;
-        public int SquareRow(int square)=>SquareColumns>0?square/SquareColumns:0;
-        public bool Adjacent(int a,int b)
+        // ---- Spots ------------------------------------------------------------------------------------------------
+        // What a tile must be for a tower (LoopSpec §5): no tree, no water, no cabin. Owner's playtest round 3 (2026-12-05):
+        // a grass tile reads as an empty tile, so it takes a tower too; its grass still burns, and fire on the tower's own
+        // tile burns the tower down like fire next to it (SpotBurning).
+        public static bool SpotKind(HexTileKind kind)=>kind==HexTileKind.Clearing || kind==HexTileKind.Grass || kind==HexTileKind.Lawn || kind==HexTileKind.Rock;
+        // Every tile a tower may stand on (its centre): field clearings, grass, lawn and rock, and every border lawn and rock
+        // tile on the board (headset check 2026-12-06, owner: any empty tile takes a tower, "even if it has no effect"; until
+        // then only the border tiles whose rain reached the field, and none within VaneKeepOut of the vane), but not the
+        // front apron (tray, pump, pause token), not past the board's edge and not the weathervane's own tile; a border tile
+        // holding rim decor is taken (BlockTiles). Each spot's field neighbours (indices
+        // into Tiles) are what can burn it down; spotField is its own field tile (-1 on the border).
+        void BuildSpots()
         {
-            if(!ValidSquare(a) || !ValidSquare(b) || a==b)return false;
-            return Mathf.Abs(SquareColumn(a)-SquareColumn(b))<=1 && Mathf.Abs(SquareRow(a)-SquareRow(b))<=1;
+            var board=Board;var probe=new Vector2Int[6];int vaneTile=board.TileAt(board.VaneAnchor.x,board.VaneAnchor.y);
+            var tiles=new List<int>();var around=new List<int[]>();var near=new List<int>(6);
+            for(int i=0;i<board.Tiles.Length;i++)
+            {
+                var t=board.Tiles[i];
+                if(t.OffBoard || t.Apron || !SpotKind(t.Kind))continue;
+                if(i==vaneTile)continue;
+                EmberdeepHexBoard.Neighbours(t.Column,t.Row,probe);near.Clear();
+                foreach(var n in probe){int j=board.Find(n.x,n.y);if(j>=0 && !board.Tiles[j].Border && board.Tiles[j].Field<Tiles.Length)near.Add(board.Tiles[j].Field);}
+                tiles.Add(i);around.Add(near.ToArray());
+            }
+            // Front to back, then left to right, so a map always numbers its spots the same way.
+            var order=new int[tiles.Count];for(int i=0;i<order.Length;i++)order[i]=i;
+            int Line(int k)=>Mathf.RoundToInt(board.Tiles[tiles[k]].Position.z*2/EmberdeepBoardLayout.RowSpacing);
+            Array.Sort(order,(a,b)=>{int c=Line(a).CompareTo(Line(b));return c!=0?c:board.Tiles[tiles[a]].Position.x.CompareTo(board.Tiles[tiles[b]].Position.x);});
+            Spots=new Vector3[order.Length];spotTile=new int[order.Length];spotField=new int[order.Length];spotNeighbours=new int[order.Length][];
+            tileSpot=new int[board.Tiles.Length];for(int i=0;i<tileSpot.Length;i++)tileSpot[i]=-1;
+            for(int k=0;k<order.Length;k++)
+            {
+                var t=board.Tiles[tiles[order[k]]];
+                Spots[k]=new Vector3(t.Position.x,t.Lift,t.Position.z);spotTile[k]=tiles[order[k]];spotNeighbours[k]=around[order[k]];
+                spotField[k]=!t.Border && t.Field<Tiles.Length?t.Field:-1;
+                tileSpot[spotTile[k]]=k;
+            }
         }
-        // The square nearest a board point (arena units), or -1 if it is farther than maxDistance from every square.
-        public int NearestSquare(Vector3 point,float maxDistance=.75f)
+        public bool ValidSpot(int spot)=>spot>=0 && spot<Spots.Length;
+        // The board tile (index into Board.Tiles) a spot is the middle of, or -1.
+        public int SpotTile(int spot)=>ValidSpot(spot)?spotTile[spot]:-1;
+        // The field tiles next to a spot (indices into Tiles): up to six; fewer on the field's rim.
+        public int[] SpotNeighbours(int spot)=>ValidSpot(spot)?spotNeighbours[spot]:Array.Empty<int>();
+        // The spot's own field tile (index into Tiles), or -1 on the border.
+        public int SpotField(int spot)=>ValidSpot(spot)?spotField[spot]:-1;
+        // The view's rim decor stands on these board tiles (FireRescueGame.DressBoard): no tower there.
+        public void BlockTiles(EmberdeepHexBoard board,IEnumerable<int> tiles)
+        {
+            blockedBoard=board;blockedTiles.Clear();if(tiles!=null)foreach(int t in tiles)blockedTiles.Add(t);version++;
+        }
+        public bool TileBlocked(int tile)=>blockedBoard==Board && blockedTiles.Contains(tile);
+        // The spot nearest a board point (arena units), or -1 if it is farther than maxDistance from every spot. The
+        // default is a little over a tile's corner radius (.664): a point anywhere on a spot's tile finds it.
+        public int NearestSpot(Vector3 point,float maxDistance=.7f)
         {
             int best=-1;float bestD=maxDistance*maxDistance;
-            for(int i=0;i<Squares.Length;i++){float d=Flat2(Squares[i],point);if(d<bestD){bestD=d;best=i;}}
+            for(int i=0;i<Spots.Length;i++){float d=Flat2(Spots[i],point);if(d<bestD){bestD=d;best=i;}}
             return best;
         }
+        // The spot at exactly this point, or -1.
+        public int SpotAt(Vector3 point)=>NearestSpot(point,.05f);
+        // The spot on lattice tile (column, row) (a level's tower hint), or -1 when that tile is no spot.
+        public int SpotAt(int column,int row)=>SpotOfTile(Board.Find(column,row));
+        public int SpotAt(EmberdeepSpot spot)=>SpotAt(spot.Column,spot.Row);
+        // The spot on a board tile (index into Board.Tiles), or -1.
+        public int SpotOfTile(int tile)=>tile>=0 && tile<tileSpot.Length?tileSpot[tile]:-1;
+        // The spot of the tile under a board point (arena units), or -1: the tile a carried tower is over.
+        public int SpotUnder(Vector3 point)=>SpotOfTile(Board.TileAt(point.x,point.z));
         static float Flat2(Vector3 a,Vector3 b){float dx=a.x-b.x,dz=a.z-b.z;return dx*dx+dz*dz;}
-        public bool SquareBurning(int square)
+        // The fuel cell on tile t (a tree or a grass patch), or -1.
+        int TileFuel(int tile)
         {
-            if(!ValidSquare(square))return false;
-            var at=Squares[square];float r2=EmberdeepPieceTuning.BurningSquareRadius*EmberdeepPieceTuning.BurningSquareRadius;
-            for(int c=0;c<CellCount;c++){var fuel=Cell(c);if(fuel.State==TreeState.Burning && Flat2(fuel.Position,at)<r2)return true;}
+            var t=Tiles[tile];
+            return (t.Kind==HexTileKind.Tree || t.Kind==HexTileKind.Grass) && t.Cell>=0 && t.Cell<CellCount?t.Cell:-1;
+        }
+        // Fire on the spot's own tile: its grass (round 3: grass tiles are spots) or a burning sheep standing on it.
+        public bool SpotBurning(int spot)
+        {
+            if(!ValidSpot(spot))return false;
+            int own=spotField[spot]>=0?TileFuel(spotField[spot]):-1;if(own>=0 && Cell(own).State==TreeState.Burning)return true;
+            var at=Spots[spot];float r2=EmberdeepPieceTuning.BurningSpotRadius*EmberdeepPieceTuning.BurningSpotRadius;
             foreach(var a in Animals)if(a.OnFire && a.State!=AnimalState.Lost && Flat2(a.Position,at)<r2)return true;
             return false;
         }
-        // Another piece, an excavator's line, a cabin or a waiting sheep is on that square.
-        public bool SquareTaken(int square,int exceptPiece=-1)
+        // Another piece, an off-grid cabin, rim decor or a waiting or running sheep is on that spot.
+        public bool SpotTaken(int spot,int exceptPiece=-1)
         {
-            if(!ValidSquare(square))return true;
-            for(int i=0;i<Pieces.Length;i++)
-            {
-                if(i==exceptPiece)continue;var p=Pieces[i];
-                if(p.Square==square || p.Kind==FirePieceKind.Excavator && p.Line.Contains(square))return true;
-            }
-            var at=Squares[square];
+            if(!ValidSpot(spot))return true;
+            if(TileBlocked(spotTile[spot]))return true;
+            for(int i=0;i<Pieces.Length;i++)if(i!=exceptPiece && Pieces[i].Spot==spot)return true;
+            var at=Spots[spot];
             foreach(var prop in Props)if(prop.Kind==FirePropKind.Cabin && Flat2(prop.Position,at)<EmberdeepPieceTuning.CabinKeepOut*EmberdeepPieceTuning.CabinKeepOut)return true;
             foreach(var a in Animals)
                 if((a.State==AnimalState.Waiting || a.State==AnimalState.Running) && a.HeldBy<0
@@ -194,265 +257,131 @@ namespace FireRescue
         }
 
         // ---- Placing (by hand only: the game never calls this from the ray) ---------------------------------------
-        // Plan: every piece. Fight: the ones still in the tray (a placed piece stays put once the fire runs).
-        public FirePlaceBlock CanPlace(int piece,int square)
+        // Plan: every tower. Fight: the ones still in the tray (a placed tower stays put once the fire runs).
+        public FirePlaceBlock CanPlace(int piece,int spot)
         {
             if(piece<0 || piece>=Pieces.Length)return FirePlaceBlock.Spent;
             if(Phase!=FirePhase.Preparing && Phase!=FirePhase.Fighting)return FirePlaceBlock.Phase;
             var p=Pieces[piece];
-            if(p.Used || p.Raining || p.Driving || p.Finished || p.Placed && Phase==FirePhase.Fighting)return FirePlaceBlock.Spent;
-            if(!ValidSquare(square))return FirePlaceBlock.NoSquare;
-            if(SquareBurning(square))return FirePlaceBlock.Burning;
-            if(SquareTaken(square,piece))return FirePlaceBlock.Occupied;
+            if(p.Used || p.Raining || p.Placed && Phase==FirePhase.Fighting)return FirePlaceBlock.Spent;
+            if(!ValidSpot(spot))return FirePlaceBlock.NoSpot;
+            if(SpotBurning(spot))return FirePlaceBlock.Burning;
+            if(SpotTaken(spot,piece))return FirePlaceBlock.Occupied;
             return FirePlaceBlock.None;
         }
-        public bool PlacePiece(int piece,int square)
+        public bool PlacePiece(int piece,int spot)
         {
-            if(CanPlace(piece,square)!=FirePlaceBlock.None)return false;
-            var p=Pieces[piece];p.Square=square;p.Line.Clear();p.LineDone=false;version++;return true;
+            if(CanPlace(piece,spot)!=FirePlaceBlock.None)return false;
+            Pieces[piece].Spot=spot;version++;return true;
         }
-        // Plan only: pick a placed piece back up (it goes back to the tray).
-        public bool CanLift(int piece)=>Phase==FirePhase.Preparing && piece>=0 && piece<Pieces.Length && Pieces[piece].Placed
-            && !Pieces[piece].Used && !Pieces[piece].Driving;
+        // Plan only: pick a placed tower back up (it goes back to the tray).
+        public bool CanLift(int piece)=>Phase==FirePhase.Preparing && piece>=0 && piece<Pieces.Length && Pieces[piece].Placed && !Pieces[piece].Used;
         public bool LiftPiece(int piece)
         {
             if(!CanLift(piece))return false;
-            var p=Pieces[piece];p.Square=-1;p.Line.Clear();p.LineDone=false;version++;return true;
+            Pieces[piece].Spot=-1;version++;return true;
         }
 
         // ---- Water tower -------------------------------------------------------------------------------------------
-        public Vector3 RainPoint(Piece p)=>p.Placed?new Vector3(Squares[p.Square].x,EmberdeepPieceTuning.RainHeight,Squares[p.Square].z):Vector3.zero;
+        public Vector3 RainPoint(Piece p)=>p.Placed?Spots[p.Spot]+Vector3.up*EmberdeepPieceTuning.RainHeight:Vector3.zero;
+        // What a tower's rain reaches: fuel (a tree's or grass patch's position) within its radius of the rain point, measured
+        // flat; a sheep within the radius plus its own.
+        public static bool InRain(Vector3 rain,Vector3 fuel,float radius)=>Flat2(fuel,rain)<=radius*radius;
+        static bool SheepInRain(Vector3 rain,Animal a,float radius){float r=radius+AnimalRadius;return Flat2(a.Position,rain)<=r*r;}
         // "Fire within its radius" = something burning that its rain would reach.
         bool FireWithin(Vector3 point,float radius)
         {
-            for(int c=0;c<CellCount;c++){var fuel=Cell(c);if(fuel.State==TreeState.Burning && Vector3.Distance(fuel.Position,point)<=radius)return true;}
+            for(int c=0;c<CellCount;c++){var fuel=Cell(c);if(fuel.State==TreeState.Burning && InRain(point,fuel.Position,radius))return true;}
             foreach(var a in Animals)
-                if(a.OnFire && (a.State==AnimalState.Waiting || a.State==AnimalState.Running)
-                    && Vector3.Distance(a.Position+Vector3.up*AnimalHeight,point)<=radius+AnimalRadius)return true;
+                if(a.OnFire && (a.State==AnimalState.Waiting || a.State==AnimalState.Running) && SheepInRain(point,a,radius))return true;
             return false;
         }
+        // One step of a tower's shower: every fuel and sheep in its column gets the amount (as a splash on each).
+        void RainOn(Vector3 point,float amount,float radius,float wetness)
+        {
+            for(int c=0;c<CellCount && Phase==FirePhase.Fighting;c++)
+            {
+                var fuel=Cell(c);if(fuel.State==TreeState.Cleared || !InRain(point,fuel.Position,radius))continue;
+                ApplyWater(fuel.Position,amount,EmberdeepPieceTuning.PointRadius,wetness);
+            }
+            foreach(var a in Animals)
+                if(Phase==FirePhase.Fighting && (a.State==AnimalState.Waiting || a.State==AnimalState.Running) && SheepInRain(point,a,radius))ApplyAnimalWater(a.Position+Vector3.up*AnimalHeight,amount,EmberdeepPieceTuning.PointRadius);
+        }
+        // Tower v2 (2026-12-04; tile centres 2026-12-05): burning tiles among the spot's neighbours, plus one for fire on its
+        // own tile (its grass or a burning sheep, SpotBurning), at most TowerMaxBurners. They drain a tower there (TickTower, TowerBurnSeconds).
+        public int BurnersAt(int spot)
+        {
+            if(!ValidSpot(spot))return 0;
+            int n=0;
+            foreach(int t in spotNeighbours[spot]){int c=TileFuel(t);if(c>=0 && Cell(c).State==TreeState.Burning)n++;}
+            if(n<EmberdeepPieceTuning.TowerMaxBurners && SpotBurning(spot))n++;
+            return Mathf.Min(n,EmberdeepPieceTuning.TowerMaxBurners);
+        }
+        // What a tower set here now would face (the ghost's yellow, the level bot's choice). Doomed: fire next to it or on
+        // its tile (BurnersAt > 0). AtRisk: the fire's own forecast (ForecastCell, the same Choose() and clocks as play) puts
+        // one of its next catches on the tower's tile or a neighbouring one. Headset check 2026-12-06 (owner: amber "on some
+        // perfectly fine tile (it survives even)"): until then amber meant any unburnt neighbour within MaxReach of ANY
+        // burning fuel, whatever the wind and the catch order, so most tiles near the fire read amber and few of them burned.
+        public TowerRisk TowerRiskAt(int spot)
+        {
+            if(!ValidSpot(spot))return TowerRisk.Safe;
+            if(BurnersAt(spot)>0)return TowerRisk.Doomed;
+            int own=spotField[spot]>=0?TileFuel(spotField[spot]):-1;
+            for(int slot=0;slot<EmberdeepBoardTuning.ForecastSlots;slot++)
+            {
+                int next=ForecastCell(slot);if(next<0)continue;
+                if(next==own)return TowerRisk.AtRisk;
+                foreach(int t in spotNeighbours[spot])if(TileFuel(t)==next)return TowerRisk.AtRisk;
+            }
+            return TowerRisk.Safe;
+        }
+
         void TickTower(int index,Piece p,float dt)
         {
-            if(!p.Placed)return;
+            if(!p.Placed || p.Destroyed)return;
             var point=RainPoint(p);
+            // Fire next to it burns it down, wind-up and rain or not (LoopSpec §5).
+            p.Burners=BurnersAt(p.Spot);
+            if(p.Burners>0)
+            {
+                p.Health=Mathf.Max(0,p.Health-dt/EmberdeepPieceTuning.TowerBurnSeconds[p.Burners-1]);
+                if(p.Health<=0){Collapse(index,p);return;}
+            }
             if(!p.Used && FireWithin(point,TowerRadius))
-            {p.Used=p.Raining=true;p.RainRemaining=EmberdeepPieceTuning.TowerSeconds;version++;TowerRained?.Invoke(index);}
+            {p.Used=p.Winding=true;p.WindUpRemaining=EmberdeepPieceTuning.TowerWindUpSeconds;version++;TowerCreaked?.Invoke(index);}
+            if(p.Winding)
+            {
+                p.WindUpRemaining-=dt;if(p.WindUpRemaining>0)return;
+                // The wind-up ends inside this frame: the rest of the frame rains.
+                dt=-p.WindUpRemaining;p.WindUpRemaining=0;p.Winding=false;
+                p.Raining=true;p.RainRemaining=EmberdeepPieceTuning.TowerSeconds;version++;TowerRained?.Invoke(index);
+            }
             if(!p.Raining)return;
-            float d=Mathf.Min(dt,p.RainRemaining);p.RainRemaining=Mathf.Max(0,p.RainRemaining-d);
-            if(d>0)ApplyWater(point,d*EmberdeepPieceTuning.TowerRainPerSecond,TowerRadius,EmberdeepPieceTuning.TowerWetness);
+            float d=Mathf.Min(dt,p.RainRemaining);p.RainRemaining=Mathf.Max(0,p.RainRemaining-d);p.RainedSeconds+=d;
+            if(d>0)RainOn(point,d*EmberdeepPieceTuning.TowerRainPerSecond,TowerRadius,EmberdeepPieceTuning.TowerWetness);
             if(p.RainRemaining<=0)p.Raining=false;
         }
-
-        // ---- Excavator ---------------------------------------------------------------------------------------------
-        Vector4[] cuts=new Vector4[8];int cutCount;
-        readonly HashSet<int> dug=new HashSet<int>();
-        // Dug line segments (x0, z0, x1, z1 in arena units); a single dug square is a zero-length segment.
-        public int DugCount=>cutCount;
-        public Vector4 DugSegment(int i)=>i>=0 && i<cutCount?cuts[i]:default;
-        public bool IsDug(int square)=>dug.Contains(square);
-        Piece Excavator(int piece)=>piece>=0 && piece<Pieces.Length && Pieces[piece].Kind==FirePieceKind.Excavator?Pieces[piece]:null;
-        public bool CanDraw(int piece)
+        // Burnt down: a charred stump. No rain left (a shower stops mid-rain), never lifted or used again this level; it
+        // keeps its spot (SpotTaken).
+        void Collapse(int index,Piece p)
         {
-            var p=Excavator(piece);
-            return p!=null && p.Placed && !p.LineDone && !p.Driving && !p.Finished && (Phase==FirePhase.Preparing || Phase==FirePhase.Fighting);
-        }
-        // Starts (or, in Plan, restarts) the line from the excavator's own square.
-        public bool StartLine(int piece)
-        {
-            var p=Excavator(piece);
-            if(p==null || !p.Placed || p.Driving || p.Finished || (Phase!=FirePhase.Preparing && Phase!=FirePhase.Fighting))return false;
-            if(p.LineDone && Phase!=FirePhase.Preparing)return false;
-            p.Line.Clear();p.LineDone=false;return true;
-        }
-        public int LineEnd(int piece){var p=Excavator(piece);return p==null?-1:p.Line.Count>0?p.Line[p.Line.Count-1]:p.Square;}
-        public bool ExtendLine(int piece,int square)
-        {
-            if(!CanDraw(piece))return false;var p=Pieces[piece];
-            if(p.Line.Count>=EmberdeepPieceTuning.ExcavatorMaxSquares || !Adjacent(LineEnd(piece),square))return false;
-            if(square==p.Square || p.Line.Contains(square) || SquareBurning(square) || SquareTaken(square,piece))return false;
-            p.Line.Add(square);return true;
-        }
-        // A fingertip can skip squares between frames: step one square at a time toward it (diagonals allowed).
-        // Going back onto the previous square takes the last one off. Returns the squares added.
-        public int TraceLine(int piece,int square)
-        {
-            if(!CanDraw(piece) || !ValidSquare(square))return 0;
-            var p=Pieces[piece];
-            int previous=p.Line.Count>1?p.Line[p.Line.Count-2]:p.Line.Count==1?p.Square:-1;
-            if(square==previous){p.Line.RemoveAt(p.Line.Count-1);return 0;}
-            int added=0;
-            for(int guard=0;guard<=EmberdeepPieceTuning.ExcavatorMaxSquares;guard++)
-            {
-                int last=LineEnd(piece);if(last==square)break;
-                int c=SquareColumn(last),r=SquareRow(last);
-                int next=(r+Math.Sign(SquareRow(square)-r))*SquareColumns+c+Math.Sign(SquareColumn(square)-c);
-                if(!ExtendLine(piece,next))break;added++;
-            }
-            return added;
-        }
-        public bool FinishLine(int piece)
-        {
-            if(!CanDraw(piece) || Pieces[piece].Line.Count==0)return false;
-            Pieces[piece].LineDone=true;return true;
-        }
-        // Where the excavator is on the board right now (arena units).
-        public Vector3 ExcavatorPosition(int piece)
-        {
-            var p=Excavator(piece);if(p==null || !p.Placed)return Vector3.zero;
-            if(!p.Driving || p.Finished || p.Driven>=p.Line.Count)return Squares[p.Driven==0?p.Square:p.Line[p.Driven-1]];
-            int from=p.Driven==0?p.Square:p.Line[p.Driven-1];
-            return Vector3.Lerp(Squares[from],Squares[p.Line[p.Driven]],Mathf.Clamp01(p.DriveClock));
-        }
-        // It drives only while the fire runs (time is stopped in Plan), and stops for good where fire got there first.
-        void TickExcavator(int index,Piece p,float dt)
-        {
-            if(!p.Placed || !p.LineDone || p.Finished)return;
-            if(!p.Driving){p.Driving=true;p.DriveClock=0;Dig(index,p.Square,p.Square);}
-            p.DriveClock+=dt*EmberdeepPieceTuning.ExcavatorSquaresPerSecond;
-            for(int guard=0;guard<=EmberdeepPieceTuning.ExcavatorMaxSquares && !p.Finished;guard++)
-            {
-                if(p.Driven>=p.Line.Count){p.Finished=true;p.DriveClock=0;break;}
-                int from=p.Driven==0?p.Square:p.Line[p.Driven-1],to=p.Line[p.Driven];
-                if(LineBurning(from,to)){p.Finished=true;p.DriveClock=0;break;}
-                if(p.DriveClock<1)break;
-                p.DriveClock-=1;p.Driven++;Dig(index,from,to);
-            }
-        }
-        bool LineBurning(int from,int to)
-        {
-            if(SquareBurning(to))return true;
-            var a=Squares[from];var b=Squares[to];
-            for(int c=0;c<CellCount;c++)
-            {
-                var fuel=Cell(c);
-                if(fuel.State==TreeState.Burning && PointSegment(fuel.Position.x,fuel.Position.z,a.x,a.z,b.x,b.z)<=EmberdeepPieceTuning.DugClearRadius)return true;
-            }
-            return false;
-        }
-        // Dirt from square a to b: fuel on it is cleared (never counts as charred) and spread can't cross it.
-        void Dig(int piece,int a,int b)
-        {
-            var A=Squares[a];var B=Squares[b];
-            if(cutCount>=cuts.Length)Array.Resize(ref cuts,cuts.Length*2);
-            cuts[cutCount++]=new Vector4(A.x,A.z,B.x,B.z);dug.Add(a);dug.Add(b);
-            for(int c=0;c<CellCount;c++)
-            {
-                var fuel=Cell(c);if(fuel.State!=TreeState.Safe && fuel.State!=TreeState.Saved)continue;
-                if(PointSegment(fuel.Position.x,fuel.Position.z,A.x,A.z,B.x,B.z)>EmberdeepPieceTuning.DugClearRadius)continue;
-                fuel.State=TreeState.Cleared;fuel.Heat=0;fuel.Wetness=0;
-            }
-            version++;ExcavatorDug?.Invoke(piece,b);
-        }
-        // The explicit spread test (LoopSpec §5): a catch from a to b never crosses a dug line, so wind's 2.2 downwind
-        // reach can't jump a one-square gap. Used by Choose() for play and the forecast alike.
-        public bool SpreadBlocked(Vector3 from,Vector3 to)=>CutBetween(cuts,cutCount,from.x,from.z,to.x,to.z);
-        static bool CutBetween(Vector4[] cuts,int count,float ax,float az,float bx,float bz)
-        {
-            for(int k=0;k<count;k++)
-                if(SegmentDistance(ax,az,bx,bz,cuts[k].x,cuts[k].y,cuts[k].z,cuts[k].w)<EmberdeepPieceTuning.DugBlockRadius)return true;
-            return false;
-        }
-        public static float PointSegment(float px,float pz,float ax,float az,float bx,float bz)
-        {
-            float dx=bx-ax,dz=bz-az,len=dx*dx+dz*dz;
-            float t=len>1e-8f?Mathf.Clamp01(((px-ax)*dx+(pz-az)*dz)/len):0;
-            float x=ax+dx*t-px,z=az+dz*t-pz;return Mathf.Sqrt(x*x+z*z);
-        }
-        public static float SegmentDistance(float ax,float az,float bx,float bz,float cx,float cz,float dx,float dz)
-        {
-            float d1=Cross(cx,cz,dx,dz,ax,az),d2=Cross(cx,cz,dx,dz,bx,bz),d3=Cross(ax,az,bx,bz,cx,cz),d4=Cross(ax,az,bx,bz,dx,dz);
-            if((d1>0 && d2<0 || d1<0 && d2>0) && (d3>0 && d4<0 || d3<0 && d4>0))return 0;
-            return Mathf.Min(Mathf.Min(PointSegment(ax,az,cx,cz,dx,dz),PointSegment(bx,bz,cx,cz,dx,dz)),
-                Mathf.Min(PointSegment(cx,cz,ax,az,bx,bz),PointSegment(dx,dz,ax,az,bx,bz)));
-        }
-        static float Cross(float ax,float az,float bx,float bz,float px,float pz)=>(bx-ax)*(pz-az)-(bz-az)*(px-ax);
-
-        // ---- Plane drop --------------------------------------------------------------------------------------------
-        public bool PlaneEarnable=>PieceSet.Plane;
-        public float PlaneCharge01 { get; private set; }
-        public PlaneStage PlaneState { get; private set; }
-        public bool PlaneReady=>PlaneEarnable && Phase==FirePhase.Fighting && PlaneState==PlaneStage.None && PlaneCharge01>=1;
-        public int PlaneSquare { get; private set; }=-1;
-        public Vector3 PlaneMarker { get; private set; }
-        public Vector3 PlaneDirection { get; private set; }=Vector3.forward;
-        public float PlaneCountdown { get; private set; }
-        public float PlaneHead { get; private set; }
-        public float PlaneStart { get; private set; }
-        public float PlaneEnd { get; private set; }
-        public Vector3 PlanePosition=>PlaneMarker+PlaneDirection*PlaneHead+Vector3.up*EmberdeepPieceTuning.PlaneHeight;
-        int planeSheep,planeCombo;
-        bool[] planeWet=Array.Empty<bool>(),planeSheepWet=Array.Empty<bool>();
-        void ResetPlane(){PlaneState=PlaneStage.None;PlaneSquare=-1;PlaneCountdown=PlaneHead=0;}
-        // Dev/test: fill the charge (the plane is still earnable only on its levels).
-        public void ChargePlaneForTest(){if(PlaneEarnable)PlaneCharge01=1;}
-        // Board yaw in degrees (0 = away from the player, 90 = right), as the wind uses.
-        public static Vector3 YawDirection(float degrees)=>FireWindPlan.Direction(degrees);
-        public FirePlaceBlock CanCallPlane(int square)
-        {
-            if(!PlaneReady)return Phase==FirePhase.Fighting?FirePlaceBlock.Spent:FirePlaceBlock.Phase;
-            // The bomber is aimed AT the fire, so unlike the pieces its marker may sit on a burning square.
-            return ValidSquare(square)?FirePlaceBlock.None:FirePlaceBlock.NoSquare;
-        }
-        public bool CallPlane(int square,float yawDegrees)
-        {
-            if(CanCallPlane(square)!=FirePlaceBlock.None)return false;
-            PlaneSquare=square;PlaneMarker=Squares[square];PlaneDirection=YawDirection(yawDegrees);
-            PlaneCountdown=EmberdeepPieceTuning.PlaneDelaySeconds;PlaneCharge01=0;PlaneState=PlaneStage.Marked;
-            float min=0,max=0;
-            for(int c=0;c<CellCount;c++){float along=Along(Cell(c).Position);min=Mathf.Min(min,along);max=Mathf.Max(max,along);}
-            PlaneStart=min-EmberdeepPieceTuning.PlaneLeadIn;PlaneEnd=max+EmberdeepPieceTuning.PlaneLeadIn;PlaneHead=PlaneStart;
-            planeWet=new bool[CellCount];planeSheepWet=new bool[Animals.Length];
-            return true;
-        }
-        float Along(Vector3 p)=>(p.x-PlaneMarker.x)*PlaneDirection.x+(p.z-PlaneMarker.z)*PlaneDirection.z;
-        float Across(Vector3 p)=>Mathf.Abs((p.x-PlaneMarker.x)*PlaneDirection.z-(p.z-PlaneMarker.z)*PlaneDirection.x);
-        public bool InPlaneStrip(Vector3 p)=>PlaneState!=PlaneStage.None && Across(p)<=EmberdeepPieceTuning.PlaneHalfWidth;
-        void TickPlane(float dt)
-        {
-            if(PlaneState==PlaneStage.None)return;
-            if(PlaneState==PlaneStage.Marked)
-            {
-                PlaneCountdown-=dt;if(PlaneCountdown>0)return;
-                dt=-PlaneCountdown;PlaneCountdown=0;PlaneState=PlaneStage.Flying;PlaneArrived?.Invoke();
-            }
-            PlaneHead=Mathf.Min(PlaneEnd,PlaneHead+dt*EmberdeepPieceTuning.PlaneSpeed);
-            // Every fuel and sheep in the strip gets one full drop as the plane passes over it.
-            for(int c=0;c<CellCount && c<planeWet.Length && Phase==FirePhase.Fighting;c++)
-            {
-                var fuel=Cell(c);if(planeWet[c] || Along(fuel.Position)>PlaneHead || Across(fuel.Position)>EmberdeepPieceTuning.PlaneHalfWidth)continue;
-                planeWet[c]=true;if(fuel.State==TreeState.Cleared)continue;
-                ApplyWater(fuel.Position,EmberdeepPieceTuning.PlaneWater,EmberdeepPieceTuning.PointRadius,EmberdeepBoardTuning.FullSoak);
-            }
-            for(int i=0;i<Animals.Length && i<planeSheepWet.Length && Phase==FirePhase.Fighting;i++)
-            {
-                var a=Animals[i];if(planeSheepWet[i] || Along(a.Position)>PlaneHead || Across(a.Position)>EmberdeepPieceTuning.PlaneHalfWidth)continue;
-                planeSheepWet[i]=true;ApplyAnimalWater(a.Position+Vector3.up*AnimalHeight,EmberdeepPieceTuning.PlaneWater,EmberdeepPieceTuning.PointRadius);
-            }
-            if(PlaneHead>=PlaneEnd)ResetPlane();
-        }
-        // Charge from play: each sheep saved and every PlaneComboStep-th tree of a chain. The plane's own drop and
-        // the time it is out don't charge the next one.
-        void ChargePlane()
-        {
-            int saved=AnimalsSaved,combo=Combo;float gain=0;
-            if(saved>planeSheep)gain+=(saved-planeSheep)*EmberdeepPieceTuning.PlanePerSheep;
-            if(combo<planeCombo)planeCombo=0;
-            gain+=(combo/EmberdeepPieceTuning.PlaneComboStep-planeCombo/EmberdeepPieceTuning.PlaneComboStep)*EmberdeepPieceTuning.PlanePerCombo;
-            planeSheep=saved;planeCombo=combo;
-            if(PlaneEarnable && PlaneState==PlaneStage.None && gain>0)PlaneCharge01=Mathf.Min(1,PlaneCharge01+gain);
+            p.Health=0;p.Destroyed=p.Used=true;p.Raining=p.Winding=false;p.RainRemaining=p.WindUpRemaining=0;
+            version++;TowerFell?.Invoke(index);
         }
 
         // Once per fighting frame, after the board (FireRun.Tick).
         void TickPieces(float dt)
         {
             if(!BoardRules || Phase!=FirePhase.Fighting)return;
-            ChargePlane();
-            for(int i=0;i<Pieces.Length && Phase==FirePhase.Fighting;i++)
-            {
-                var p=Pieces[i];
-                if(p.Kind==FirePieceKind.Tower)TickTower(i,p,dt);else if(p.Kind==FirePieceKind.Excavator)TickExcavator(i,p,dt);
-            }
-            if(Phase==FirePhase.Fighting)TickPlane(dt);
+            for(int i=0;i<Pieces.Length && Phase==FirePhase.Fighting;i++)TickTower(i,Pieces[i],dt);
+        }
+
+        // Board-plane distance from a point to a segment (x, z), for whoever needs it (a test's line of sight).
+        public static float PointSegment(float px,float pz,float ax,float az,float bx,float bz)
+        {
+            float dx=bx-ax,dz=bz-az,len=dx*dx+dz*dz;
+            float t=len>1e-8f?Mathf.Clamp01(((px-ax)*dx+(pz-az)*dz)/len):0;
+            float x=ax+dx*t-px,z=az+dz*t-pz;return Mathf.Sqrt(x*x+z*z);
         }
     }
 }

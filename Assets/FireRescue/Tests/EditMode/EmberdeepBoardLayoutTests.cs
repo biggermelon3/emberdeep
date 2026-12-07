@@ -14,7 +14,8 @@ namespace FireRescue.Tests
             var run=new FireRun(goddess);typeof(FireRun).GetProperty("Stage").SetValue(run,stage);
             Assert.True(run.StartStage(true));return run;
         }
-        static int Rows(FireRun run)=>run.Trees.Select(t=>Mathf.RoundToInt((t.Position.z-3)/1.15f)).Distinct().Count();
+        // Field lines (half-rows: hex tiles, every odd column half a row back).
+        static int Lines(FireRun run)=>run.Trees.Select(t=>Mathf.RoundToInt((t.Position.z-3)/(.5f*EmberdeepBoardLayout.RowSpacing))).Distinct().Count();
 
         [Test] public void EveryEmberdeepFieldIsAtMostFourRowsAndEightColumns()
         {
@@ -22,16 +23,16 @@ namespace FireRescue.Tests
             for(int stage=0;stage<6;stage++) // stage cut (T): 6 stages
             {
                 var run=Stage(stage);
-                Assert.LessOrEqual(Rows(run),EmberdeepBoardLayout.MaxRows,"stage "+stage);
+                Assert.LessOrEqual(Lines(run),EmberdeepBoardLayout.MaxHalfRows,"stage "+stage);
                 Assert.LessOrEqual(run.FieldColumns,EmberdeepBoardLayout.MaxColumns,"stage "+stage);
-                // Authored levels (LV) may leave clearings, so the field is a grid of FieldColumns x FieldRows cells that
-                // holds every tree once (the squares and lanes read the grid, not trees / columns).
+                // Authored levels (LV) may leave tiles without a tree, so the field is a grid of FieldColumns x FieldRows
+                // cells that holds every tree once (the corners and lanes read the grid, not trees / columns).
                 Assert.LessOrEqual(run.FieldRows,EmberdeepBoardLayout.MaxRows,"stage "+stage);
                 Assert.LessOrEqual(run.Trees.Length,run.FieldColumns*run.FieldRows,"stage "+stage);
                 for(int c=0;c<run.FieldColumns;c++)for(int r=0;r<run.FieldRows;r++)
-                {int i=run.FieldTree(c,r);if(i>=0){Assert.AreEqual(run.FieldX(c),run.Trees[i].Position.x,1e-4f);Assert.AreEqual(run.FieldZ(r),run.Trees[i].Position.z,1e-4f);}}
-                float back=run.Trees.Max(t=>t.Position.z);
-                Assert.LessOrEqual(back,3+3*1.15f+.17f,"no tree behind the fourth row");
+                {int i=run.FieldTree(c,r);if(i>=0){Assert.AreEqual(run.FieldX(c),run.Trees[i].Position.x,1e-4f);Assert.AreEqual(run.FieldZ(c,r),run.Trees[i].Position.z,1e-4f);}}
+                // The lattice stays four rows; since cs:457 a tree may stand on any board tile past it (on the plinth).
+                foreach(var t in run.Trees)Assert.True(EmberdeepHexBoard.OnPlinth(new Vector2(t.Position.x,t.Position.z)),$"stage {stage}: tree at {t.Position} on the board");
                 widest=Mathf.Max(widest,run.FieldColumns);
                 Assert.Greater(run.Burning,0);Assert.Less(run.Burning,run.Trees.Length+1);
             }
@@ -69,7 +70,7 @@ namespace FireRescue.Tests
 
         [Test] public void PropsStandClearOfTrunksOnTheBoard()
         {
-            for(int stage=FireRun.PalmLessons;stage<6;stage++) // the incidents (stage cut, T)
+            for(int stage=FireRun.PalmLessons;stage<EmberdeepLevels.Count;stage++) // the incidents (stage cut, T; 10 levels 2026-12-03)
             {
                 var run=Stage(stage);
                 foreach(var p in run.Props)
@@ -126,10 +127,12 @@ namespace FireRescue.Tests
                 // Floor guard: a very low eye never puts the board top under 45 cm above the floor.
                 FireMiniature.PlaceCompact(arena,new Vector3(0,.7f,0),Vector3.forward,0,-.15f);
                 Assert.AreEqual(EmberdeepBoardLayout.FloorClearance,arena.position.y,1e-4f);
-                // Headset test 4 defaults (-14 / +12): front row 52 cm out, top 50 cm under the eye, ~37 deg to the middle (flat).
+                // Defaults (-14 / +22 since the owner's playtest round 2, 2026-12-05: "+10" on the DISTANCE readout; it was
+                // -14 / +12 after headset test 4): front row 62 cm out, top 50 cm under the eye, ~33.4 deg to the middle (flat;
+                // was ~37).
                 FireMiniature.PlaceCompact(arena,head,forward,0,EmberdeepPlayArea.DefaultHeight,EmberdeepPlayArea.DefaultDistance);
-                Assert.AreEqual(.52f,Ahead(3),1e-4f);Assert.AreEqual(.50f,head.y-arena.position.y,1e-4f);
-                Assert.That(Mathf.Atan2(.50f,Ahead(3+1.5f*1.15f))*Mathf.Rad2Deg,Is.InRange(36f,38.5f));
+                Assert.AreEqual(.62f,Ahead(3),1e-4f);Assert.AreEqual(.50f,head.y-arena.position.y,1e-4f);
+                Assert.That(Mathf.Atan2(.50f,Ahead(3+1.5f*1.15f))*Mathf.Rad2Deg,Is.InRange(32.5f,34.5f));
                 // The legacy board keeps its placement.
                 FireMiniature.Place(arena,head,forward,0);Assert.AreEqual(.65f,head.y-arena.position.y,1e-4f);
             }
@@ -141,12 +144,26 @@ namespace FireRescue.Tests
             // Pump cap (origin + .272 m) relative to the eye, for a play-area height offset (headset test 3, 2026-11-22).
             static float CapBelowEye(float height)=>EmberdeepBoardLayout.EyeDrop-height
                 -(EmberdeepBoardLayout.PumpHeightFor(height)*FireMiniature.Scale+EmberdeepHammerPumpView.CapTopHeight);
-            // Default seat (-14 / +6): ~30 cm under the eye (was ~42), ~27.5 cm ahead (was ~32).
+            // Default seat: ~30 cm under the eye (was ~42 before headset test 3). Ahead: 25 cm since the owner's playtest round 2
+            // (2026-12-05; 27.5 before, and it followed the board 1:1, so the +10 cm default would have put it 37.5 cm out).
             Assert.AreEqual(.30f,CapBelowEye(EmberdeepPlayArea.DefaultHeight),1e-4f);
             Assert.AreEqual(EmberdeepBoardLayout.PumpHeightFor(EmberdeepPlayArea.DefaultHeight),EmberdeepBoardLayout.PumpHeight,1e-4f);
             Assert.AreEqual(EmberdeepWaterTuning.PumpHeight,EmberdeepBoardLayout.PumpHeight);
-            float ahead=EmberdeepBoardLayout.EyeToFrontRow+EmberdeepPlayArea.DefaultDistance-(EmberdeepBoardLayout.FrontRowZ-EmberdeepBoardLayout.PumpForward)*FireMiniature.Scale;
-            Assert.AreEqual(.275f,ahead,1e-4f);
+            static float Ahead(float distance,float z)=>EmberdeepBoardLayout.EyeToFrontRow+distance-(EmberdeepBoardLayout.FrontRowZ-z)*FireMiniature.Scale;
+            Assert.AreEqual(.25f,Ahead(EmberdeepPlayArea.DefaultDistance,EmberdeepBoardLayout.PumpForward),1e-4f);
+            Assert.AreEqual(EmberdeepBoardLayout.PumpForward,EmberdeepBoardLayout.PumpForwardFor(EmberdeepPlayArea.DefaultDistance),1e-4f);
+            Assert.AreEqual(EmberdeepBoardLayout.PumpForward,EmberdeepBoardLayout.PumpForwardFor(float.NaN),1e-4f,"NaN: the default seat");
+            // The distance option no longer moves it: 25 cm ahead of the eye over the default and everything farther...
+            for(float d=.10f;d<=EmberdeepPlayArea.DistanceMax+1e-4f;d+=.05f)
+                Assert.AreEqual(.25f,Ahead(d,EmberdeepBoardLayout.PumpForwardFor(d)),1e-4f,"distance "+d);
+            // ...and a board pulled closer than its old corner spot (+12 cm readout -12) takes it along, so the pump never stands
+            // in the plinth's side: it stays at or in front of arena z -.06, where it stood beside the front corner until today.
+            for(float d=EmberdeepPlayArea.DistanceMin;d<.10f;d+=.05f)
+            {
+                float z=EmberdeepBoardLayout.PumpForwardFor(d);
+                Assert.LessOrEqual(z,EmberdeepBoardLayout.PumpForwardMax+1e-5f,"distance "+d);Assert.LessOrEqual(Ahead(d,z),.25f+1e-4f,"never farther than 25 cm");
+            }
+            Assert.Less(EmberdeepBoardLayout.PumpForwardMax,EmberdeepBoardLayout.CompactFront-1,"over a unit in front of the plinth's front tip");
             // The height option moves it half as far as the board: never at eye level, never sunk under the board top.
             Assert.AreEqual(.155f,CapBelowEye(EmberdeepPlayArea.HeightMax),1e-3f);
             Assert.AreEqual(.405f,CapBelowEye(EmberdeepPlayArea.HeightMin),1e-3f);
@@ -157,7 +174,8 @@ namespace FireRescue.Tests
             }
             Assert.AreEqual(EmberdeepBoardLayout.PumpHeight,EmberdeepBoardLayout.PumpHeightFor(float.NaN),1e-4f);
             float side=EmberdeepBoardLayout.PumpSideX*FireMiniature.Scale;Assert.That(side,Is.InRange(.3f,.45f));
-            // Its body stays outside the island's front bulge (authored half width 3.4 at that depth).
+            // Its body stays outside the island's front bulge (authored half width 3.4 at the front corner). Unchanged on
+            // 2026-12-05: the pump now stands in front of the bulge at the default, so this is the closest case (the +12 corner).
             Assert.Greater(EmberdeepBoardLayout.PumpSideX-.6f,3.4f);
             Assert.AreEqual(EmberdeepBoardLayout.PumpSideX,EmberdeepWaterTuning.PumpSideX);
         }

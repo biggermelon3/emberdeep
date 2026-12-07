@@ -19,6 +19,7 @@ namespace PhysicalAssembly
         DownhillController controller;
         Material material;
         int topology=-1,count;
+        float transferScale=-1;
         public int RebuildCount { get; private set; }
         public int MeshCount => count;
         public Pose CorePose { get; private set; }
@@ -28,7 +29,7 @@ namespace PhysicalAssembly
         public void Refresh()
         {
             if(!controller || !controller.isActiveAndEnabled || !controller.IsBuilding || !controller.Core) { Hide(); return; }
-            if(topology!=controller.Workshop.World.TopologyVersion) Rebuild();
+            if(topology!=controller.Workshop.World.TopologyVersion || transferScale!=controller.TransferScale) Rebuild();
             CorePose=controller.SandboxPlacement(out var delta);
             var origin=controller.Core.MainBody.Rigidbody.position;
             for(int i=0;i<count;i++)
@@ -42,6 +43,7 @@ namespace PhysicalAssembly
         void Rebuild()
         {
             topology=controller.Workshop.World.TopologyVersion; RebuildCount++; count=0;
+            transferScale=controller.TransferScale;
             if(!material)
             {
                 material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));

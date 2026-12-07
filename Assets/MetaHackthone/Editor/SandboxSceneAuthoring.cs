@@ -22,7 +22,7 @@ namespace PhysicalAssembly.Editor
                 scene=EditorSceneManager.OpenScene(ScenePath);
             }
             var authored=scene.GetRootGameObjects().SelectMany(r=>r.GetComponentsInChildren<AuthoredSandboxLayout>(true)).Single();
-            Undo.RecordObject(authored,"Select level to edit");
+            Undo.RegisterFullObjectHierarchyUndo(authored.gameObject,"Select level to edit");
             Undo.RecordObjects(new Object[]{authored.Level1.gameObject,authored.Level2.gameObject},"Show course");
             var spawns=authored.GetComponent<BuildingSceneLayout>().Spawns;
             Undo.RecordObjects(spawns.Where(s=>s).Select(s=>(Object)s.gameObject).ToArray(),"Show level parts");
@@ -150,10 +150,10 @@ namespace PhysicalAssembly.Editor
         public override void OnInspectorGUI()
         {
             var layout=(AuthoredSandboxLayout)target;
-            EditorGUILayout.HelpBox("Level 1 uses its saved road sections. Level 2 uses Edit Track Curve for anchors and tangent handles. Save with Ctrl+S outside Play mode; playing uses the saved geometry.",MessageType.Info);
+            EditorGUILayout.HelpBox("Level 2 uses saved road sections. Level 3 uses Edit Track Curve. Each course has independent Building Area and Sandbox Level groups. Save with Ctrl+S outside Play mode.",MessageType.Info);
             using(new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode)) {
-                if(GUILayout.Button("Edit Level 1"))SandboxSceneAuthoring.Open(DesignLevelId.GravityGarage);
-                if(GUILayout.Button("Edit Level 2"))SandboxSceneAuthoring.Open(DesignLevelId.WaterfallValley);
+                if(GUILayout.Button("Edit Level 2 - Gravity Garage"))SandboxSceneAuthoring.Open(DesignLevelId.GravityGarage);
+                if(GUILayout.Button("Edit Level 3 - Waterfall Valley"))SandboxSceneAuthoring.Open(DesignLevelId.WaterfallValley);
                 if(layout.Level2)Level2TrackEditing.DrawButton(layout.Level2);
                 if(GUILayout.Button("Test selected level"))DesignModeEditor.Play(layout.GetComponent<BuildingSceneLayout>(),layout.EditorLevel);
             }

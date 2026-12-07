@@ -138,13 +138,26 @@ namespace FireRescue.Tests
             var game=Object.FindFirstObjectByType<FireRescueGame>();var run=game.Run;var hud=game.RimHud;
             Assert.AreEqual(FirePhase.Preparing,run.Phase);Assert.True(hud.BellVisible);
             var field=EmberdeepRimHud.BellOver(run,EmberdeepWaterHand.Left?-1:1);var bellLocal=game.Arena.InverseTransformPoint(hud.Bell.position);
-            Assert.AreEqual(field.x,bellLocal.x,.01f,"Over the field, BellAcross toward the water hand");Assert.AreEqual(field.y,bellLocal.z,.01f);
+            // Seat-anchored since round 3 (BellAhead .30 since 2026-12-06): over the field's spot (BellAcross toward the water
+            // hand), or held BellAhead ahead of the eye and BellAsideNear off the vane's line when the field is farther.
+            var eyeLocal=game.Arena.InverseTransformPoint(game.Player.ViewCamera.transform.position);var upLocal=game.Arena.InverseTransformDirection(Vector3.up);
+            Assert.AreEqual(EmberdeepRimHud.BellX(field,hud.Board.min.z,hud.Board.max.z,eyeLocal,hud.Board,bellLocal.y,upLocal),bellLocal.x,.05f,"Over the field's spot, or aside of the vane when held near");
+            Assert.AreEqual(EmberdeepRimHud.BellZ(field.y,hud.Board.min.z,hud.Board.max.z,eyeLocal,bellLocal.y,upLocal),bellLocal.z,.05f,"No farther than BellAhead ahead of the eye, flat in the world");
             Assert.Greater(bellLocal.y,hud.Board.max.y+EmberdeepRimHud.CanopyTop,"Over the canopy");
             Assert.Greater(Vector3.Dot(hud.BellUp,Vector3.up),.999f,"Upright");
             Assert.True(game.Hints.Visible,"The hammer hint plays on it");Assert.AreEqual(EmberdeepFirstHints.Move.Bell,game.Hints.Showing);
             Assert.Less(Vector3.Distance(game.Hints.Demo.transform.position,hud.BellTop),.03f);
             var eye=game.Player.ViewCamera.transform.position;
             var bellBounds=Bounds(hud.Bell);
+            // Owner's playtest round 2 (2026-12-05): with the board 10 cm farther by default the bell moved from mid-depth to the
+            // field's front third (EmberdeepRimHud.BellDepth .33): its knob ~.55 m ahead (.58 m away) on the default tilted board, inside the
+            // ~.72-.74 m seated reach (mid-depth would have put it ~.76 m out).
+            // 2026-12-06 (owner: "still too far"): the knob within ~BellAhead ahead (flat, along the arena) and well inside reach.
+            var ahead=Vector3.ProjectOnPlane(game.Arena.forward,Vector3.up).normalized;
+            Note(string.Format(C,"bell layout: arena scale {0:F4}, eye local {1}, bell local {2}, board z {3:F2}..{4:F2}, field {5}, knob ahead {6:F3} m, {7:F3} m away",
+                game.Arena.lossyScale.x,eyeLocal.ToString("F2"),bellLocal.ToString("F2"),hud.Board.min.z,hud.Board.max.z,field.ToString("F2"),Vector3.Dot(hud.BellTop-eye,ahead),Vector3.Distance(eye,hud.BellTop)));
+            Assert.LessOrEqual(Vector3.Dot(hud.BellTop-eye,ahead),EmberdeepRimHud.BellAhead+.03f,"the knob no farther than BellAhead ahead");
+            Assert.Less(Vector3.Distance(eye,hud.BellTop),.52f,"the knob comfortably within a seated arm's reach");
             Note(string.Format(C,"bell: top {0:F3} m ahead (flat), {1:F1} deg down, base {2:F1} deg, {3:F3} m from the eye; over z {4:F2}",
                 Vector3.ProjectOnPlane(hud.BellTop-eye,Vector3.up).magnitude,Down(eye,hud.BellTop),Down(eye,new Vector3(bellBounds.center.x,bellBounds.min.y,bellBounds.center.z)),Vector3.Distance(eye,hud.BellTop),field.y));
             // The rooster weathervane (Plan's wind): measured here, asserted clear on every level by
@@ -256,8 +269,10 @@ namespace FireRescue.Tests
                 Down(eye,panel.position),Down(eye,Button(game,"Pause height up").transform.position),Down(eye,Button(game,"Pause board flat").transform.position)));
             yield return Wait(.3f);Capture(game,"4-pause-board-steppers",panel.position);Capture(game,"4b-pause-and-board",panel.position+Vector3.down*.3f);
             var still=panel.position;var arena=game.Arena.position;
-            Button(game,"Pause height up").Press();yield return null;yield return null;
-            Assert.AreEqual(.02f,game.Arena.position.y-arena.y,.002f,"The board rose 2 cm");Assert.AreEqual("+2 cm",game.PauseHeightLabel);
+            // Down, not up (2026-12-05): at the +22 cm default the strip stands ~.3 deg under the panel's clearance, so a raised
+            // board lifts the strip into it and the panel rises by design; a lowered one leaves it where it is.
+            Button(game,"Pause height down").Press();yield return null;yield return null;
+            Assert.AreEqual(-.02f,game.Arena.position.y-arena.y,.002f,"The board sank 2 cm");Assert.AreEqual("-2 cm",game.PauseHeightLabel);
             Assert.Less(Vector3.Distance(still,panel.position),1e-3f,"The panel holds still");
             game.PauseNudgeDistance(-1);game.PauseNudgeDistance(-1);yield return null;yield return null;Assert.AreEqual("-4 cm",game.PauseDistanceLabel);
             Assert.Less(Vector3.Distance(still,panel.position),1e-3f);

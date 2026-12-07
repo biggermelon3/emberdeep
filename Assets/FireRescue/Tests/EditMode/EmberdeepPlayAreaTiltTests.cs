@@ -44,7 +44,9 @@ namespace FireRescue.Tests
             try
             {
                 EmberdeepPlayAreaPrefs.Clear();
-                Assert.AreEqual(-.14f,EmberdeepPlayArea.Height,1e-5f);Assert.AreEqual(.12f,EmberdeepPlayArea.Distance,1e-5f,"headset test 4: 6 cm further back");
+                // Distance: +6 (headset test 2), +12 (headset test 4: 6 cm further back), +22 (owner's playtest round 2, 2026-12-05:
+                // "+10" on the readout).
+                Assert.AreEqual(-.14f,EmberdeepPlayArea.Height,1e-5f);Assert.AreEqual(.22f,EmberdeepPlayArea.Distance,1e-5f,"playtest 2026-12-05: 10 cm further back");
                 Assert.IsTrue(EmberdeepPlayArea.Tilted,"tilted by default (headset test 4)");Assert.AreEqual(EmberdeepBoardLayout.TiltDegrees,EmberdeepPlayArea.TiltDegrees);
                 // A player who saved the spot during the test keeps exactly it (not -28 / +12).
                 PlayerPrefs.SetFloat(EmberdeepPlayArea.HeightKey,-.14f);PlayerPrefs.SetFloat(EmberdeepPlayArea.DistanceKey,.06f);EmberdeepPlayArea.Reload();
@@ -52,10 +54,11 @@ namespace FireRescue.Tests
                 // One who saved the old default keeps the old spot.
                 PlayerPrefs.SetFloat(EmberdeepPlayArea.HeightKey,0);PlayerPrefs.SetFloat(EmberdeepPlayArea.DistanceKey,0);EmberdeepPlayArea.Reload();
                 Assert.AreEqual(0,EmberdeepPlayArea.Height,1e-5f);Assert.AreEqual(0,EmberdeepPlayArea.Distance,1e-5f);
-                // The wider range: -35..+15 and -15..+30, the defaults inside both.
+                // The wider range: -35..+15 and -15..+40 (the far end was +30 until the +10 cm default, 2026-12-05, so the slider
+                // keeps 18 cm past the default), the defaults inside both.
                 Assert.AreEqual(-.35f,EmberdeepPlayArea.HeightMin,1e-6f);Assert.AreEqual(.15f,EmberdeepPlayArea.HeightMax,1e-6f);
-                Assert.AreEqual(-.15f,EmberdeepPlayArea.DistanceMin,1e-6f);Assert.AreEqual(.30f,EmberdeepPlayArea.DistanceMax,1e-6f);
-                Assert.That(EmberdeepPlayArea.DefaultHeight01,Is.InRange(.4f,.45f));Assert.That(EmberdeepPlayArea.DefaultDistance01,Is.InRange(.58f,.62f));
+                Assert.AreEqual(-.15f,EmberdeepPlayArea.DistanceMin,1e-6f);Assert.AreEqual(.40f,EmberdeepPlayArea.DistanceMax,1e-6f);
+                Assert.That(EmberdeepPlayArea.DefaultHeight01,Is.InRange(.4f,.45f));Assert.That(EmberdeepPlayArea.DefaultDistance01,Is.InRange(.65f,.69f));
                 // Reset: all three back, one event.
                 EmberdeepPlayArea.SetTilted(true);EmberdeepPlayArea.SetHeight(.1f);
                 int changes=0;void Count()=>changes++;EmberdeepPlayArea.Changed+=Count;
@@ -189,9 +192,13 @@ namespace FireRescue.Tests
         {
             Assert.AreEqual(33.8f,FireRescueGame.DesktopPitchFor(0,0,0),.1f,"base placement (the old default)");
             Assert.AreEqual(39.9f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.DefaultHeight,.06f,0),.1f,"headset test 2 default");
-            Assert.AreEqual(37.2f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.DefaultHeight,EmberdeepPlayArea.DefaultDistance,0),.1f,"headset test 4 default, flat");
-            Assert.AreEqual(34.0f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.DefaultHeight,EmberdeepPlayArea.DefaultDistance,EmberdeepBoardLayout.TiltDegrees),.1f,"headset test 4 default (tilted)");
-            Assert.AreEqual(40.3f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.HeightMin,EmberdeepPlayArea.DistanceMax,0),.1f,"low + far: the overview keeps ~40 deg");
+            Assert.AreEqual(37.2f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.DefaultHeight,.12f,0),.1f,"headset test 4 default, flat");
+            Assert.AreEqual(34.0f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.DefaultHeight,.12f,EmberdeepBoardLayout.TiltDegrees),.1f,"headset test 4 default (tilted)");
+            // The 2026-12-05 default (+22, 10 cm farther): flatter by ~4 deg.
+            Assert.AreEqual(33.4f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.DefaultHeight,EmberdeepPlayArea.DefaultDistance,0),.1f,"2026-12-05 default, flat");
+            Assert.AreEqual(30.2f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.DefaultHeight,EmberdeepPlayArea.DefaultDistance,EmberdeepBoardLayout.TiltDegrees),.1f,"2026-12-05 default (tilted)");
+            Assert.AreEqual(40.3f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.HeightMin,.30f,0),.1f,"low + the old far end: the overview keeps ~40 deg");
+            Assert.AreEqual(37.1f,FireRescueGame.DesktopPitchFor(EmberdeepPlayArea.HeightMin,EmberdeepPlayArea.DistanceMax,0),.1f,"low + the new far end (+40)");
         }
     }
 }

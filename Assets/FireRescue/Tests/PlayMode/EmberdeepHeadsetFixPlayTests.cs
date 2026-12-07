@@ -98,7 +98,8 @@ namespace FireRescue.Tests
             Assert.Greater(cap.x,0,"Pump on the free-hand side");Assert.AreEqual(hud.Board.center.x,tray.x,.01f,"Tray centred on the front lip (headset test 4)");
             // The pump stands in the upright frame (= the arena when flat; the editor's saved prefs may leave the board Tilted).
             var capUpright=game.UprightToWorld.inverse.MultiplyPoint3x4(game.Pump.CapTop);
-            Assert.AreEqual(EmberdeepWaterTuning.PumpForward,capUpright.z,.01f,"The pump keeps its front corner");
+            // Since 2026-12-05 its spot is set from the eye (PumpForwardFor: 25 cm ahead), not the board's distance option.
+            Assert.AreEqual(EmberdeepBoardLayout.PumpForwardFor(EmberdeepPlayArea.Distance),capUpright.z,.01f,"The pump keeps its spot ahead of the eye");
             Assert.Greater(cap.x-tray.x-EmberdeepPieceView.TrayWidth*.5f,0,"The pump stands beside the widest tray, not over it");
             float nearest=float.MaxValue;
             for(int i=0;i<run.Pieces.Length;i++)
@@ -118,7 +119,7 @@ namespace FireRescue.Tests
             Assert.AreEqual(FirePhase.Fighting,run.Phase);yield return null;
 
             // An empty gem lights the pump; the first strike starts the beat (plain).
-            for(int i=0;i<40 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
+            for(int i=0;i<80 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
             yield return Wait(.5f);
             Capture("2-gem-empty-pump-glows",null,40,26);
             Assert.True(Hammer(1),"The free (right) fist strikes");Assert.AreEqual(EmberdeepPumpGrade.Plain,game.Pump.LastGrade);

@@ -27,7 +27,6 @@ namespace FireRescue.Editor
         // Return a fresh whitelist so callers cannot accidentally mutate a future build.
         public static string[] ShowcaseScenes=>new[]{CampScenePath,ShowcaseScenePath};
 
-        [MenuItem("Emberdeep/Create standalone showcase scenes")]
         public static void CreateShowcaseScenes()
         {
             RequireIdleCleanScenes();
@@ -146,9 +145,7 @@ namespace FireRescue.Editor
             finally { PhysicalAssembly.Editor.PicoBuild.Restore();EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single); }
         }
 
-        [MenuItem("Emberdeep/Build standalone Quest showcase")]
         public static void BuildShowcaseQuest()=>BuildShowcase(false,ShowcaseApk,false,true);
-        [MenuItem("Emberdeep/Build standalone PICO showcase")]
         public static void BuildShowcasePico()=>BuildShowcase(true,PicoShowcaseApk,false,true);
         // release: the Deliverables showcase (clean build cache, manifest next to the APK, scene-whitelist audit).
         // Otherwise a quick incremental build to any path, optionally development, with no manifest
@@ -198,8 +195,10 @@ namespace FireRescue.Editor
                     PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel29;
                 }
                 ApplyShowcaseIcons();
-                var art=EmberdeepArtLibrary.Load();
-                if(art && art.Pipeline)QualitySettings.renderPipeline=art.Pipeline;
+                // The Android quality level keeps Mobile_RPAsset (AndroidBuildValidation requires it); FireRescueGame switches
+                // to the art library's pipeline at runtime. Setting QualitySettings.renderPipeline here swapped whichever level
+                // the editor had current: the desktop one on /main/emberdeep, where every shipped APK was built (so Android
+                // never got it), and the Android one on /main, which failed the build.
                 PlayerSettings.productName="Emberdeep";PlayerSettings.bundleVersion=ShowcaseVersion;PlayerSettings.Android.bundleVersionCode=ShowcaseVersionCode;
                 PlayerSettings.SetApplicationIdentifier(android,ShowcasePackageId);
                 EditorUserBuildSettings.buildAppBundle=false;EditorUserBuildSettings.development=development;
@@ -378,7 +377,6 @@ namespace FireRescue.Editor
             using(var stream=File.OpenRead(path))using(var hash=SHA256.Create())
                 return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
         }
-        [MenuItem("MetaHackthone/Fire Rescue/Create scene")]
         public static void CreateScene()
         {
             if(EditorApplication.isPlaying)throw new InvalidOperationException("Stop Play mode first.");
@@ -411,9 +409,7 @@ namespace FireRescue.Editor
             if(!shader)throw new InvalidOperationException("Required URP shader missing.");
             m=new Material(shader){name=name};m.SetColor("_BaseColor",color);m.SetFloat("_Smoothness",.15f);AssetDatabase.CreateAsset(m,path);return m;
         }
-        [MenuItem("MetaHackthone/Fire Rescue/Play")]
         public static void Play(){if(!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())return;if(!File.Exists(ScenePath))CreateScene();EditorSceneManager.OpenScene(ScenePath);EditorApplication.isPlaying=true;}
-        [MenuItem("MetaHackthone/Fire Rescue/Build Windows preview")]
         public static void BuildWindows()
         {
             Directory.CreateDirectory("Builds/FireRescue");const string bindings="Builds/FireRescue/RuntimeActionBindings.json";if(File.Exists(bindings))File.Delete(bindings);
@@ -421,7 +417,6 @@ namespace FireRescue.Editor
             if(report.summary.result!=UnityEditor.Build.Reporting.BuildResult.Succeeded || report.summary.totalErrors>0)throw new InvalidOperationException("Fire build failed: "+report.summary.result);
             Debug.Log("FIRE_RESCUE_BUILD_OK errors="+report.summary.totalErrors);
         }
-        [MenuItem("MetaHackthone/Fire Rescue/Build Quest preview")]
         public static void BuildQuest()
         {
             if(PlayerSettings.GetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android)!=ScriptingImplementation.IL2CPP

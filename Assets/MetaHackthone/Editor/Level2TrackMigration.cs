@@ -14,7 +14,6 @@ namespace PhysicalAssembly.Editor
     public static class Level2TrackMigration
     {
         public const string MeshPath="Assets/MetaHackthone/Art/SceneLayouts/Level2BezierTrack.asset";
-        [MenuItem("MetaHackthone/Downhill/Migrate Level 2 to Bezier (one time)")]
         public static void Migrate()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Stop Play before migration.");

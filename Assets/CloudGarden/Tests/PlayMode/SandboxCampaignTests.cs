@@ -12,18 +12,20 @@ namespace PhysicalAssembly.Tests
   static void Resolve(DownhillController level,bool success) => typeof(DownhillController).GetMethod("Resolve",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(level,new object[]{success});
   [UnitySetUp] public IEnumerator Setup() {
    DesignModeSession.SetEnabled(false); SandboxCampaignSession.Reset();
-   yield return SceneManager.LoadSceneAsync("DownhillSandbox"); yield return null;
+   SceneManager.LoadScene("DownhillSandbox"); yield return null; yield return null;
    w=Object.FindFirstObjectByType<WorkshopBootstrap>();
+            SandboxCampaignSession.Complete(SandboxCourseId.BeautifulCorner); Assert.IsTrue(w.Downhill.TryAdvanceLevel()); yield return null;
+   w.Downhill.LaunchDecomposeSeconds=w.Downhill.LaunchTravelSeconds=w.Downhill.LaunchReconstructSeconds=.01f;
    w.Downhill.Settings.TransitionDuration=0; w.Downhill.Settings.CountdownStep=.01f; w.Downhill.Settings.GoDuration=.01f;
   }
-  [UnityTearDown] public IEnumerator Cleanup() { DesignModeSession.SetEnabled(false); SandboxCampaignSession.Reset(); yield return SceneManager.LoadSceneAsync("MainMenu"); }
+  [UnityTearDown] public IEnumerator Cleanup() { if(w) w.Downhill.RestoreBuildImmediately(); yield return null; DesignModeSession.SetEnabled(false); SandboxCampaignSession.Reset(); SceneManager.LoadScene("MainMenu"); yield return null; }
   [Test] public void NormalControlsAndPrematureAdvanceAreBlocked() {
    var l=w.Downhill; var ui=l.Presentation.Interface;
    Assert.IsNotNull(l.GarageCourse); Assert.IsNull(l.Course25D);
    Assert.IsFalse(ui.RotateLeftButton.gameObject.activeSelf); Assert.IsFalse(ui.RotateRightButton.gameObject.activeSelf); Assert.IsFalse(ui.ExampleButton.gameObject.activeSelf);
    Assert.IsFalse(l.TryLoadDesignerExample()); w.Session.Select(l.Kit[1]); Assert.IsFalse(l.DragBuilder.RotateSelected(1));
    Assert.IsFalse(l.TryAdvanceLevel()); Resolve(l,false); Assert.IsFalse(l.CanAdvanceLevel);
-   Assert.AreEqual("Gravity Garage",ui.CourseTitle); Assert.AreEqual(2,ui.CourseCount);
+   Assert.AreEqual("Gravity Garage",ui.CourseTitle); Assert.AreEqual(l.Settings.Level4?4:2,ui.CourseCount);
   }
   [UnityTest] public IEnumerator WorkbenchCarriesConstructionAndKeepsSecondCourseOnRetry() {
 
@@ -31,13 +33,13 @@ namespace PhysicalAssembly.Tests
 DesignModeSession.SetEnabled(true); Assert.IsTrue(l.TryLoadDesignerExample()); DesignModeSession.SetEnabled(false);
 var ids=l.Kit.Select(p=>p.InstanceId).ToArray(); var edges=w.World.Connections.Select(e=>e.id).ToArray(); var selected=w.Session.Selected;
 Resolve(l,true); Assert.IsTrue(l.CanAdvanceLevel); Assert.IsTrue(l.TryAdvanceLevel());
-Assert.IsTrue(l.IsBuilding); Assert.IsTrue(l.RotationWheel.gameObject.activeInHierarchy); Assert.IsFalse(l.TryAdvanceLevel()); Assert.IsNotNull(l.Course25D);
-Assert.AreEqual("Teleport Pipes",l.Presentation.Interface.CourseTitle); Assert.AreEqual(2,l.Presentation.Interface.CourseNumber);
+Assert.IsTrue(l.IsBuilding); Assert.IsTrue(l.RotationWheel.gameObject.activeInHierarchy); Assert.IsFalse(l.TryAdvanceLevel()); Assert.IsNotNull(l.Course3D);
+Assert.AreEqual("Waterfall Valley",l.Presentation.Interface.CourseTitle); Assert.AreEqual(3,l.Presentation.Interface.CourseNumber);
 CollectionAssert.AreEqual(ids,l.Kit.Select(p=>p.InstanceId)); CollectionAssert.AreEqual(edges,w.World.Connections.Select(e=>e.id)); Assert.AreSame(selected,w.Session.Selected);
-Assert.IsTrue(l.TryStart()); yield return new WaitForSecondsRealtime(.15f); Assert.IsNotNull(l.Run25D); Assert.IsTrue(l.TryRetry());
+Assert.IsTrue(l.TryStart()); yield return new WaitForSecondsRealtime(.15f); Assert.IsNotNull(l.Run3D); Assert.IsTrue(l.TryRetry());
 yield return new WaitForSecondsRealtime(.15f); Assert.IsTrue(l.TryReturn()); yield return null;
 Assert.AreEqual(SandboxCourseId.TeleportPipes,l.CurrentCourse); Assert.IsTrue(l.TryResetBuild()); Assert.AreEqual(9,l.Kit.Count);
-Resolve(l,true); Assert.IsTrue(SandboxCampaignSession.AllComplete); Assert.IsFalse(l.CanAdvanceLevel);
+Resolve(l,true); Assert.IsFalse(SandboxCampaignSession.AllComplete); Assert.IsTrue(l.CanAdvanceLevel);
 
   }
   [UnityTest] public IEnumerator LegalDesignerVehicleCompletesBothCourses() {
@@ -76,10 +78,10 @@ Resolve(l,true); Assert.IsTrue(SandboxCampaignSession.AllComplete); Assert.IsFal
    while(nav.IsTransitioning) yield return null;
    nav.EnterSandbox(); while(nav.IsTransitioning) yield return null;
    var fresh=nav.DownhillWorkshop.Downhill;
-   Assert.AreNotSame(l,fresh); Assert.AreEqual(SandboxCourseId.GravityGarage,fresh.CurrentCourse);
+   Assert.AreNotSame(l,fresh); Assert.AreEqual(SandboxCourseId.BeautifulCorner,fresh.CurrentCourse);
    Assert.IsFalse(fresh.Kit.Single(p=>p.Kind==PartKind.DownhillDrill).gameObject.activeInHierarchy);
    Assert.IsFalse(fresh.Presentation.Interface.NextLevelButton.gameObject.activeInHierarchy);
-   Assert.AreEqual(SandboxCourseId.GravityGarage,SandboxCampaignSession.Current); Assert.IsFalse(SandboxCampaignSession.FirstComplete);
+   Assert.AreEqual(SandboxCourseId.BeautifulCorner,SandboxCampaignSession.Current); Assert.IsFalse(SandboxCampaignSession.FirstComplete);
   }
   [UnityTest] public IEnumerator LockedDrillFollowsRoomPlacementBeforeUnlock()
   {

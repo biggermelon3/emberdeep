@@ -12,7 +12,6 @@ namespace PhysicalAssembly.Editor
 {
     public static class SandboxExperienceAuthoring
     {
-        [MenuItem("MetaHackthone/Downhill/Upgrade fixed sandbox interface")]
         public static void UpgradeFixedInterface()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new System.InvalidOperationException("Stop Play mode before upgrading the interface.");
@@ -67,7 +66,6 @@ namespace PhysicalAssembly.Editor
                 if(image) Object.DestroyImmediate(image); Object.DestroyImmediate(cameraObject);
             }
         }
-        [MenuItem("MetaHackthone/Downhill/Upgrade floating Start")]
         public static void UpgradeStart()
         {
             var setup=EditorSceneManager.GetSceneManagerSetup();
@@ -82,7 +80,6 @@ namespace PhysicalAssembly.Editor
             }
             finally { EditorSceneManager.RestoreSceneManagerSetup(setup); }
         }
-        [MenuItem("MetaHackthone/Downhill/Upgrade build experiences")]
         public static void Upgrade()
         {
             var setup=EditorSceneManager.GetSceneManagerSetup();

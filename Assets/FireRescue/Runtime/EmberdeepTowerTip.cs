@@ -7,8 +7,8 @@ namespace FireRescue
     // Headset test 3 (2026-11-22): towers arrive on TOWER HILL and nothing said what they are. A short tip floats over the
     // tray's first tower in Plan, the first time towers appear: TOWER, how to place it, what it does (LoopSpec §13 prompt
     // voice; Plan is not a fight, and the tip never shows once the fire runs). It goes once a tower is set on the board
-    // (MarkDone) and comes back only with the first-time hints (EmberdeepFirstHints.ResetAll: SHOW HINTS, HOW TO PLAY),
-    // under the hints' key version. Presentation only: FireRescueGame.Pieces decides when and where.
+    // (MarkDone) and comes back only with the first-time hints (EmberdeepFirstHints.ResetAll: NEW GAME, SHOW HINTS, HOW TO
+    // PLAY), under the hints' key version: once per campaign (owner's playtest 2026-12-05, T1; was once per install). Presentation only: FireRescueGame.Pieces decides when and where.
     // World-upright and turned to the eye, so it reads the same on the flat and the tilted board.
     [DefaultExecutionOrder(10020)] // after EmberdeepLocalizedText swaps the words, so the fit measures the shown text
     public sealed class EmberdeepTowerTip : MonoBehaviour
@@ -23,7 +23,7 @@ namespace FireRescue
         public static bool Needed=>PlayerPrefs.GetInt(Key,0)==0;
         public static void MarkDone(){if(!Needed)return;PlayerPrefs.SetInt(Key,1);PlayerPrefs.Save();}
         static void OnHintsReset(){PlayerPrefs.DeleteKey(Key);PlayerPrefs.Save();}
-        // SHOW HINTS lives in the camp scene, where no fireground exists: listen from load, not from an instance.
+        // NEW GAME and SHOW HINTS live in the camp scene, where no fireground exists: listen from load, not from an instance.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         public static void Hook(){EmberdeepFirstHints.Reset-=OnHintsReset;EmberdeepFirstHints.Reset+=OnHintsReset;}
 #if UNITY_EDITOR

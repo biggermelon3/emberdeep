@@ -80,22 +80,70 @@ namespace FireRescue.Tests
             Assert.AreEqual(intensity,lamp.intensity,1e-3f,"The clear flare settles back");Assert.Zero(view.VeilStrength);
         }
 
-        [UnityTest] public IEnumerator PetPlaysTheHopAndRescuedSheepStayFullSize()
+        [UnityTest] public IEnumerator RiverDanceSendsTheRewardToTheUpgradeStarOnce()
         {
-            var root=new GameObject("Sheep pet hop");
+            EmberdeepSession.NewExpedition();AdvanceTo(EmberdeepSession.Run,2);
+            yield return SceneManager.LoadSceneAsync(EmberdeepSession.FireScene);yield return null;yield return null;
+            var game=Object.FindFirstObjectByType<FireRescueGame>();
+            var run=game.Run;
+            Assert.True(game.BeginIncident());
+            for(int i=0;i<29;i++)run.TickPreparation(.1f);
+            yield return Wait(.4f);
+            Assert.AreEqual(FirePhase.Fighting,run.Phase);
+            Clear(run);run.Tick(.05f,false);
+            Assert.AreEqual(FirePhase.Cleared,run.Phase);
+            int coins=run.Coins;
+            var sparks=game.Effects.transform.Find("Forest celebration sparks").GetComponent<ParticleSystem>();
+            var particles=new ParticleSystem.Particle[512];
+            bool landed=false,danced=false,captured=false;
+            float deadline=Time.realtimeSinceStartup+18;
+            while(Time.realtimeSinceStartup<deadline && (!landed || game.SheepView.Audio.CheersPlayed<2))
+            {
+                yield return null;
+                if(!game.ResultsUpgradeStarShown)continue;
+                var star=game.ResultsUpgradeStar.position;
+                int n=sparks.GetParticles(particles);
+                for(int i=0;i<n;i++)
+                {
+                    var particle=particles[i];
+                    if(particle.startColor.g<180 || particle.startColor.b>100)continue;
+                    float distance=Vector3.Distance(star,particle.position);
+                    if(distance<.025f)landed=true;
+                    if(!captured && distance<.25f && distance>.08f && Mathf.Abs(particle.startLifetime-.21f)<.001f)
+                    {Capture(game.Player.ViewCamera,"river-upgrade-flight");captured=true;}
+                }
+                for(int i=0;i<run.Animals.Length;i++)
+                {
+                    var sheep=game.SheepView.SheepRoot(i);
+                    if(run.Animals[i].State==AnimalState.Celebrating && Mathf.Abs(sheep.localPosition.x-run.Animals[i].Position.x)>.025f)danced=true;
+                }
+            }
+            Assert.True(danced,"a sheep steps sideways while dancing at the river");
+            Assert.True(landed,"gold particles reach the visible Upgrade star");
+            Assert.True(captured,"a visible path leads up to the menu");
+            Assert.AreEqual(2,game.SheepView.Audio.CheersPlayed,"two spaced calls for the flock");
+            Assert.AreEqual(coins,run.Coins,"the celebration cannot pay twice");
+        }
+
+        // Owner 2026-12-05: a pet plays a random reaction clip (Jump, Spin, Bounce, Roll, Clicked) on the animal's rig.
+        [UnityTest] public IEnumerator PetPlaysAReactionAndRescuedAnimalsStayFullSize()
+        {
+            var root=new GameObject("Animal pet reaction");
             try
             {
                 var run=new FireRun();run.StartStage();var view=root.AddComponent<EmberdeepSheepView>();view.Initialize(run);
                 view.Render();var a=run.Animals[0];
                 Assert.True(view.Pet(0));view.Render();Assert.True(view.Hopping(0));Assert.AreEqual(1,view.Audio.PetsPlayed);
                 Assert.False(view.Pet(0),"Cooldown");
-                float peak=0,minStretch=1;
-                for(float t=0;t<EmberdeepSheepHop.Duration+.1f;t+=.02f)
+                var reaction=view.ReactionOf(0).Value;Assert.Contains(reaction,EmberdeepAnimalMotion.Reactions);
+                var body=view.BodyOf(0);var rest=body.localRotation;var restAt=body.localPosition;float turn=0,shift=0;
+                for(float t=0;t<EmberdeepAnimalMotion.ReactionSeconds(reaction)+.1f;t+=.02f)
                 {
-                    a.AnimationTime+=.02f;view.Render();var sheep=view.SheepRoot(0);
-                    peak=Mathf.Max(peak,sheep.localPosition.y-a.Position.y);minStretch=Mathf.Min(minStretch,sheep.localScale.y/.65f);
+                    a.AnimationTime+=.02f;view.Render();
+                    turn=Mathf.Max(turn,Quaternion.Angle(rest,body.localRotation));shift=Mathf.Max(shift,(body.localPosition-restAt).magnitude);
                 }
-                Assert.Greater(peak,.3f,"The hop leaves the ground");Assert.Less(minStretch,.8f,"and squashes");Assert.False(view.Hopping(0));
+                Assert.True(turn>10 || shift>.002f,"The reaction moves the body ("+reaction+": "+turn+" deg, "+shift+")");
+                Assert.False(view.Hopping(0),"and ends");
                 yield return null;
                 foreach(var s in run.Animals)run.ApplyAnimalWater(s.Position,100,.6f);
                 foreach(var t in run.Trees)if(t.State==TreeState.Burning)run.ApplyWater(t.Position,1000,.1f);
@@ -106,7 +154,7 @@ namespace FireRescue.Tests
                     Assert.AreEqual(AnimalState.Rescued,run.Animals[i].State);
                     Assert.Greater(view.SheepRoot(i).GetChild(0).localScale.x,.8f,"Rescued sheep stay on the board to be petted");
                 }
-                Assert.True(view.Pet(1));view.Render();Assert.True(view.Hopping(1),"Rescued sheep boing too");
+                Assert.True(view.Pet(1));view.Render();Assert.True(view.Hopping(1),"Rescued animals react too");
             }
             finally{Object.Destroy(root);}
             yield return null;

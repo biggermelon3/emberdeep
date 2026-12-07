@@ -26,6 +26,10 @@ namespace FireRescue
         public float PetClosure=BoardPetClosure;
         // Petting is off while false (the fireground: only once every fire is out). Grabbing is unaffected.
         public bool PetAllowed=true;
+        // A thumb-index pinch picks a sheep up only while true (owner 2026-12-04: not during the active fire, where the
+        // whole-hand grab still works). A sheep already pinched stays held until the pinch opens.
+        public bool PinchAllowed=true;
+        readonly bool[] pinchArmed=new bool[2],pinchHeld=new bool[2];
         readonly int[] held={-1,-1},candidate={-1,-1};
         readonly bool[] armed=new bool[2],petLatched=new bool[2],tapArmed=new bool[2];
         readonly float[] dwell=new float[2],lost=new float[2],petDwell=new float[2],stroke=new float[2],petGrace=new float[2],tapOut=new float[2];
@@ -40,7 +44,7 @@ namespace FireRescue
         public void Reset()
         {
             // A tip already in the wool when tracking (re)starts has to leave it before it can tap.
-            for(int h=0;h<2;h++){Release(h);armed[h]=false;candidate[h]=-1;dwell[h]=petDwell[h]=lost[h]=stroke[h]=petGrace[h]=tapOut[h]=0;petLatched[h]=tapArmed[h]=false;}
+            for(int h=0;h<2;h++){Release(h);armed[h]=pinchArmed[h]=false;candidate[h]=-1;dwell[h]=petDwell[h]=lost[h]=stroke[h]=petGrace[h]=tapOut[h]=0;petLatched[h]=tapArmed[h]=false;}
         }
         // Applies a pet to one sheep if its cooldown allows. Shared by hands and scripted callers.
         public static bool TryPet(FireRun.Animal a)
@@ -55,29 +59,58 @@ namespace FireRescue
                 var a=current.Animals[held[hand]];a.HeldBy=-1;
                 // Authored board z, mapped onto the compact board (LoopSpec §5 Reach) by BoardZ.
                 float refuge=current.BoardZ(2.65f);
-                a.Landing=new Vector3(Mathf.Clamp(a.Position.x,-5.2f,5.2f),0,Mathf.Clamp(a.Position.z,refuge,current.BoardZ(12)));
-                a.ReturningToGround=true;a.Home=a.Landing;a.Refuge=new Vector3(a.Landing.x,0,refuge);
+                a.Landing=current.SheepLanding(a.Position);
+                a.ReturningToGround=true;a.Home=a.Landing;a.Refuge=current.OnSheepGround(new Vector3(a.Landing.x,0,refuge));
             }
-            held[hand]=-1;dwell[hand]=lost[hand]=0;
+            held[hand]=-1;pinchHeld[hand]=false;dwell[hand]=lost[hand]=0;
         }
-        public void Step(FireRun run,Transform arena,FireToolManipulation.Hand left,FireToolManipulation.Hand right,float dt,Vector3? leftPet=null,Vector3? rightPet=null)
+        void Take(int hand,int index,Transform arena,Vector3 contact,bool pinch)
+        {
+            var sheep=current.Animals[index];
+            held[hand]=index;pinchHeld[hand]=pinch;armed[hand]=pinchArmed[hand]=false;
+            sheep.HeldBy=hand;sheep.ReturningToGround=false;sheep.State=AnimalState.Waiting;sheep.StateTime=0;
+            offset[hand]=arena.TransformPoint(Center(sheep))-contact;
+        }
+        public void Step(FireRun run,Transform arena,FireToolManipulation.Hand left,FireToolManipulation.Hand right,float dt,Vector3? leftPet=null,Vector3? rightPet=null,
+            EmberdeepPieceGrasp.Hand leftPinch=default,EmberdeepPieceGrasp.Hand rightPinch=default)
         {
             if(current!=run){Reset();current=run;}
             if(!arena || !float.IsFinite(dt) || dt<=0)return;dt=Mathf.Min(dt,.1f);
             for(int hand=0;hand<2;hand++)
             {
                 var h=hand==0?left:right;
+                var pinch=hand==0?leftPinch:rightPinch;
+                bool tracked=pinch.PinchValid && pinch.PinchPointValid && float.IsFinite(pinch.PinchPoint.sqrMagnitude)
+                    && float.IsFinite(pinch.Pinch) && pinch.Pinch>=0;
+                bool closing=tracked && pinchArmed[hand] && pinch.Pinch<=EmberdeepPieceGrasp.PinchClose;
+                if(!tracked || closing)pinchArmed[hand]=false;
+                if(tracked && pinch.Pinch>=EmberdeepPieceGrasp.PinchArm)pinchArmed[hand]=true;
                 if(held[hand]>=0)
                 {
                     if(held[hand]>=run.Animals.Length || !Available(run.Animals[held[hand]]) || run.Animals[held[hand]].HeldBy!=hand){held[hand]=-1;continue;}
-                    if(!h.Usable){lost[hand]+=dt;if(lost[hand]>.35f)Release(hand);continue;}
+                    bool trackingLost=pinchHeld[hand] ? !tracked : !h.Usable;
+                    if(trackingLost){lost[hand]+=dt;if(lost[hand]>.35f)Release(hand);continue;}
                     lost[hand]=0;
-                    if(h.Closure<.20f){Release(hand);armed[hand]=true;continue;}
+                    bool opened=pinchHeld[hand] ? pinch.Pinch>=EmberdeepPieceGrasp.PinchRelease : h.Closure<.20f;
+                    if(opened){Release(hand);armed[hand]=true;continue;}
                     var a=run.Animals[held[hand]];
-                    var target=arena.InverseTransformPoint(h.Contact+offset[hand])-Vector3.up*.34f;
-                    target=new Vector3(Mathf.Clamp(target.x,-20,20),Mathf.Clamp(target.y,0,20),Mathf.Clamp(target.z,-15,25));
+                    var contact=pinchHeld[hand]?pinch.PinchPoint:h.Contact;
+                    var target=arena.InverseTransformPoint(contact+offset[hand])-Vector3.up*.34f;
+                    target=new Vector3(Mathf.Clamp(target.x,-20,20),Mathf.Clamp(target.y,run.SheepGround(target.x,target.z),20),Mathf.Clamp(target.z,-15,25));
                     a.Position=Vector3.Lerp(a.Position,target,1-Mathf.Exp(-dt*24));a.Velocity=Vector3.zero;
                     continue;
+                }
+                if(closing && PinchAllowed)
+                {
+                    float bestPinch=FireRun.AnimalRadius*Mathf.Abs(arena.lossyScale.x)+EmberdeepPieceGrasp.PinchReach;
+                    int picked=-1;
+                    for(int i=0;i<run.Animals.Length;i++)
+                    {
+                        var a=run.Animals[i];if(!Available(a) || a.HeldBy>=0)continue;
+                        float distance=Vector3.Distance(pinch.PinchPoint,arena.TransformPoint(Center(a)));
+                        if(distance<bestPinch){bestPinch=distance;picked=i;}
+                    }
+                    if(picked>=0){Take(hand,picked,arena,pinch.PinchPoint,true);continue;}
                 }
                 if(!h.Usable)
                 {
@@ -111,8 +144,7 @@ namespace FireRescue
                     dwell[hand]+=dt;
                     if(dwell[hand]>=.08f)
                     {
-                        held[hand]=nearest;sheep.HeldBy=hand;sheep.ReturningToGround=false;sheep.State=AnimalState.Waiting;sheep.StateTime=0;
-                        offset[hand]=arena.TransformPoint(Center(sheep))-h.Contact;armed[hand]=false;
+                        Take(hand,nearest,arena,h.Contact,false);
                     }
                 }
                 else dwell[hand]=0;

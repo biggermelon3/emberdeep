@@ -41,7 +41,8 @@ namespace CloudGarden.ShadowPuzzle
     // How close the pile is, without numbers: each lit lamp projects a slide that comes into focus and colour as its own
     // wall nears the picture (so on two-wall levels the lagging wall shows), and looping layers join one per tier while a
     // low-pass opens. Warmth drives the tiers, but further than lookalikeAngle from the answer they stop at 1: on one-wall
-    // levels most random poses that score 0.6 or more are mirrors and flips far from the answer.
+    // levels most random poses that score 0.6 or more are mirrors and flips far from the answer. The layers are stricter:
+    // past cueAngle they stay cold (tier 0). Angles are to the nearest answer, flips the level accepts included.
     public sealed class Torch2Cue : MonoBehaviour
     {
         // Per tier, 0 cold to 4 passing or found: slide blur as a fraction of its width, saturation, how strongly the slide
@@ -99,9 +100,14 @@ namespace CloudGarden.ShadowPuzzle
         {
             if(!game||Walls==null)return;
             var p=game.Projection;var level=game.level;float dt=Time.unscaledDeltaTime;
-            bool lookalike=Quaternion.Angle(game.Rotation,p.Solution)>level.lookalikeAngle;
-            if(Overall.Update(p.Score.warmth,game.Completed||p.Score.Ready,lookalike,level.tiers,dt)>0&&Level>.5f){tick.pitch=1+.12f*Overall.Tier;tick.PlayOneShot(tick.clip);}
-            for(int j=0;j<Walls.Length;j++)Walls[j].Update(p.scores[j].warmth,game.Completed||p.scores[j].Ready,lookalike,level.tiers,dt);
+            float angle=p.AngleToAnswer(game.Rotation);bool lookalike=angle>level.lookalikeAngle;
+            // The music (and its tick) only warms within cueAngle of an answer: further out it reads cold however warm the
+            // shadow scores, so a lookalike never sounds close. The slides keep the wider lookalikeAngle.
+            float heard=angle>level.cueAngle?0:p.Score.warmth;
+            // A lock coming in (Torch2Workshop.HoldToSolve) counts as passing from its first moment, with the light.
+            bool done=game.Completed||game.Locking;
+            if(Overall.Update(heard,done||p.Score.Ready,lookalike,level.tiers,dt)>0&&Level>.5f){tick.pitch=1+.12f*Overall.Tier;tick.PlayOneShot(tick.clip);}
+            for(int j=0;j<Walls.Length;j++)Walls[j].Update(p.scores[j].warmth,done||p.scores[j].Ready,lookalike,level.tiers,dt);
             Apply(false);
         }
         void Apply(bool force)

@@ -3,8 +3,9 @@ using UnityEngine;
 
 namespace FireRescue.Tests
 {
-    // Gesture spells: WATER BOLT, RAIN FAN and WATER ORB. LoopSpec §11 keeps them behind
-    // PlaytestAllSpells; the altar basin and hand dip are gone (LoopSpec §3.1).
+    // Gesture spells: WATER BOLT, RAIN FAN and WATER ORB. LoopSpec §11 keeps the bolt and the orb behind
+    // PlaytestAllSpells; the altar basin and hand dip are gone (LoopSpec §3.1). The RAIN FAN is back from the gem
+    // (2026-12-03, LoopSpec §3.8; its sim and unlock: EmberdeepFanTests).
     public sealed class EmberdeepSpellTests
     {
         const float Dt=.02f;
@@ -75,6 +76,47 @@ namespace FireRescue.Tests
             Assert.False(fan.Active,"Palm water stacks the hands; the fan must not start");
             for(int i=0;i<80;i++)fan.Sample(left,Hand(Right,Vector3.down,Vector3.forward),Vector3.forward,true,Dt);
             Assert.False(fan.Active);
+        }
+        // 2026-12-03: the fan's "open" is palm water's gate (EmberdeepPalmGesture.OpenStart .70 / OpenHold .62). Before, it
+        // started only on the strict five-finger read (every finger under 40 deg), which a relaxed hand misses: these
+        // hands aim palm water, but never armed the fan.
+        static EmberdeepSpellHand Relaxed(Vector3 at,float ring=.35f,float little=.4f)
+        {
+            var hand=Hand(at,Vector3.forward,Vector3.up,0,false);hand.Index=.15f;hand.Middle=.2f;hand.Ring=ring;hand.Little=little;return hand;
+        }
+        [Test] public void FanArmsOnRelaxedOpenHandsAsPalmWaterAimsAndStopsBeforeAGrab()
+        {
+            var left=Relaxed(Left);var right=Relaxed(Right);
+            Assert.False(left.Open,"Not the strict read");
+            Assert.GreaterOrEqual(EmberdeepPalmGesture.Openness(left.Closure),EmberdeepPalmGesture.OpenStart,"Palm water aims with this hand");
+            var fan=new EmberdeepFanGesture();
+            for(int i=0;i<55;i++)fan.Sample(left,right,Vector3.forward,true,Dt);
+            Assert.True(fan.Active,"Relaxed open hands arm and spray");
+            // Closing a little holds (openness .64 >= OpenHold), closing to a grab (.58 < OpenHold, closure .42) stops.
+            fan.Sample(left,Relaxed(Right,.5f,.58f),Vector3.forward,true,Dt);Assert.True(fan.Active);
+            fan.Sample(left,Relaxed(Right,.7f,.73f),Vector3.forward,true,Dt);Assert.False(fan.Active,"Stops before the grab closure");
+            // A hand that is only half open never starts it.
+            var half=Relaxed(Right,.6f,.6f);Assert.Less(EmberdeepPalmGesture.Openness(half.Closure),EmberdeepPalmGesture.OpenStart);
+            for(int i=0;i<80;i++)fan.Sample(left,half,Vector3.forward,true,Dt);Assert.False(fan.Ready);
+        }
+        [Test] public void FanNeverArmsOnAPinchingHand()
+        {
+            var fan=new EmberdeepFanGesture();var left=Hand(Left,Vector3.forward,Vector3.up);
+            var pinch=Hand(Right,Vector3.forward,Vector3.up);pinch.ThumbTip=pinch.IndexTip+Vector3.left*.012f;
+            Assert.True(EmberdeepFanGesture.Pinching(pinch));
+            for(int i=0;i<80;i++)fan.Sample(left,pinch,Vector3.forward,true,Dt);
+            Assert.False(fan.Ready,"Pinches pick pieces and press UI");
+        }
+        [Test] public void APalmWaterPressNeverArmsTheFan()
+        {
+            // The water hand's open palm aims; the other hand comes in BEHIND it (toward the player) with its fingertips on
+            // the gem, its palm also facing the forest. They are .12 apart, but not side by side.
+            var fan=new EmberdeepFanGesture();var water=Hand(Left,Vector3.forward,Vector3.up);
+            var press=Hand(Left+Vector3.back*.12f+Vector3.down*.02f,Vector3.forward,Vector3.up);
+            Assert.GreaterOrEqual(Vector3.Distance(water.Contact,press.Contact),EmberdeepFanGesture.MinimumSeparation);
+            Assert.Less(EmberdeepFanGesture.Across(water.Contact,press.Contact,Vector3.forward),EmberdeepFanGesture.MinimumSeparation);
+            for(int i=0;i<100;i++)fan.Sample(water,press,Vector3.forward,true,Dt);
+            Assert.False(fan.Ready,"One open palm and a pressing hand: no fan");
         }
         [Test] public void FanToleratesABriefTrackingLossOnly()
         {
@@ -151,11 +193,14 @@ namespace FireRescue.Tests
             Assert.AreEqual(85*1.2f,amount,.01f);Assert.Greater(radius,1);
             Assert.True(run.CastBolt(0,out float weak,out _));Assert.Less(weak,amount*.3f);
             Assert.AreEqual(boltWater-13,run.SpellWater(FireEquipmentId.PulsePistol),.001f);
-            float sprayed=0;for(int i=0;i<10;i++)sprayed+=run.TickFan(.1f,true);
-            Assert.AreEqual(fanWater-FireRun.FanFlow,run.SpellWater(FireEquipmentId.RainFan),.001f);Assert.AreEqual(110,sprayed,.01f);
             Assert.True(run.CastOrb(.5f,out float splash,out float wide));
             Assert.AreEqual(orbWater-18,run.SpellWater(FireEquipmentId.PressureCannon),.001f);Assert.AreEqual(150*1.1f,splash,.01f);Assert.AreEqual(2.2f,wide,.001f);
             Assert.AreEqual(palm,run.SpellWater(FireEquipmentId.Extinguisher),"Palm water keeps its own crystal");
+            // Intent changed (2026-12-03, LoopSpec §3.8): the fan sprays from the gem, not its own crystal.
+            float sprayed=0;for(int i=0;i<10;i++)sprayed+=run.TickFan(.1f,true);
+            Assert.AreEqual(fanWater,run.SpellWater(FireEquipmentId.RainFan),.001f,"The fan crystal is untouched");
+            Assert.AreEqual(palm-FireRun.FanGemFlow,run.SpellWater(FireEquipmentId.Extinguisher),.001f,"The gem pays for the fan");
+            Assert.AreEqual(FireRun.FanGemFlow*run.MagicPower/FireRun.MagicFlow*FireRun.FanStreamWater,sprayed,.01f);
             Assert.AreEqual(60,run.Water,"The retired extinguisher tank is untouched");
         }
         [Test] public void AnEmptyCrystalCastsNothingAndAWeakOneCastsLess()

@@ -8,7 +8,9 @@
     "Unity.InputSystem",
     "Unity.ugui",
     "Oculus.Interaction",
-    "Oculus.VR"
+    "Oculus.VR",
+    "Unity.RenderPipelines.Universal.Runtime",
+    "Unity.RenderPipelines.Core.Runtime"
   ],
   "optionalUnityReferences": [
     "TestAssemblies"

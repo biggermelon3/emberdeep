@@ -31,7 +31,7 @@ namespace FireRescue.Tests
                     var pixels=new Texture2D(960,600,TextureFormat.RGB24,false);pixels.ReadPixels(new Rect(0,0,960,600),0,0);pixels.Apply();
                     File.WriteAllBytes($"Logs/Emberdeep024/SheepVisual/{frame:000}.png",pixels.EncodeToPNG());Object.Destroy(pixels);
                 }
-                Assert.Greater(root.GetComponentsInChildren<MeshRenderer>().Length,3);
+                Assert.AreEqual(3,root.GetComponentsInChildren<SkinnedMeshRenderer>().Length,"one rigged animal each");
             }
             finally{camera.targetTexture=null;RenderTexture.active=old;rt.Release();Object.Destroy(rt);Object.Destroy(camera.gameObject);Object.Destroy(root);QualitySettings.renderPipeline=pipeline;}
         }

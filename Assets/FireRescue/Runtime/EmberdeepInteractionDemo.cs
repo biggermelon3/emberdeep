@@ -5,29 +5,75 @@ using UnityEngine.Rendering;
 namespace FireRescue
 {
     // Visual-only tabletop teaching model: no colliders, tracked data or input.
-    // Each articulated hand is one reusable mesh rather than 30 finger renderers.
+    // Hands (round 2 2026-12-05, item 5): the player's own hand mesh as a see-through glove (EmberdeepGhostHand) whenever a
+    // rig hand exists; the code-built capsule hand (one reusable mesh rather than 30 finger renderers) only without one
+    // (EditMode, the bot, a desktop with no hand rig). Both share Root, the palm-centre frame, and real hand anatomy, so the
+    // poses below read the same on either. The hands live as long as the demo; Show only re-parents them.
     public sealed class EmberdeepInteractionDemo : MonoBehaviour
     {
         // Hammer and Slap are first-time hint moves (LoopSpec §11b); FireRun.LearnedActions never indexes them.
         public enum Action { Extinguisher, Gun, Cannon, Lever, Valve, Button, Dock, Intake, Pump, Goddess, Bolt, Fan, Orb, Hammer, Slap }
         static bool IsSpell(Action action)=>action==Action.Bolt || action==Action.Fan || action==Action.Orb;
+        public const string LeftHandName="Left demonstration hand",RightHandName="Right demonstration hand";
         public Action Current {get;private set;}
         public float AnimationTime {get;private set;}
         Transform model,tool,control,nozzle;
-        ModelHand left,right;
+        IEmberdeepDemoHand left,right;
         LineRenderer water,hose;
         EmberdeepManaCrystal gem;
         TextMesh caption;
         public void SetCaptionVisible(bool value){if(caption)caption.gameObject.SetActive(value);}
-        // Ghost: pale see-through-looking hands for first-time hints on the player's own hand or object.
+        // Ghost: pale see-through-looking hands for first-time hints on the player's own hand or object. With a rig hand
+        // every demo wears the ghost glove; the flag picks the capsule fallback's tone.
         public bool Ghost;
-        Material blue,pale,glove;
+        // The hands are the player's own mesh (false: the capsule fallback).
+        public bool RigHands=>left is EmberdeepGhostHand;
+        public IEmberdeepDemoHand LeftHand=>left;
+        public IEmberdeepDemoHand RightHand=>right;
+        public EmberdeepManaCrystal Gem=>gem;
+        // World position of the pressing (right) hand's index pad.
+        public Vector3 PressingPad=>right!=null && right.Root?right.Root.TransformPoint(right.IndexPad):Vector3.zero;
+        Material blue,pale,glove,ghostGlove;
         bool built;
+
+        // The gem-touch demo (Goddess; round 2 item 4): the gem hand points forward, palm down (it aims), its crystal on the
+        // back as in play (EmberdeepManaCrystal.TrySeat: the glove's back at the palm centre, SeatLift + GloveClearance out,
+        // knuckle end up GloveTilt, GemScale). The other hand comes in
+        // from the gem hand's thumb side and above, crossing it at ~90 deg with its fingers pitched ~30 deg down, and
+        // presses its index pad down on the crystal like tapping a wristwatch. Model space, before the model's own scale
+        // and tilt; the authored gem hand is the left (a right water hand mirrors the whole demo).
+        public static readonly Vector3 GemHandAt=new(-.035f,0,-.01f);
+        public const float GemLift=EmberdeepManaCrystal.SeatLift+EmberdeepManaCrystal.GloveClearance,GemApex=.0125f,TapPitch=30,TapHover=.028f,PalmTargetDepth=.16f;
+        public static readonly Vector3 TapFrom=new(.13f,.09f,0); // where the pressing hand waits, from the touch point
+        public static readonly Quaternion GemHandRotation=Quaternion.LookRotation(Vector3.forward,Vector3.down);
+        public static Quaternion TapRotation
+        {
+            get
+            {
+                float pitch=TapPitch*Mathf.Deg2Rad;
+                return Quaternion.LookRotation(new Vector3(-Mathf.Cos(pitch),-Mathf.Sin(pitch),0),new Vector3(Mathf.Sin(pitch),-Mathf.Cos(pitch),0));
+            }
+        }
+        public static Vector3 GemTouchPoint=>GemHandAt+Vector3.up*(GemLift+GemApex*EmberdeepWaterTuning.GemScale);
+        // The lesson crystal lies along the hand as in play (EmberdeepManaCrystal.HandAxis): Root's +Z runs to the middle
+        // knuckle only. Turned about its own centre, so the tap point stays put. The capsule fallback hand keeps Root's axes.
+        static Quaternion LessonGemTilt(IEmberdeepDemoHand hand)
+        {
+            if(hand is not EmberdeepGhostHand ghost)return Quaternion.identity;
+            Transform J(Oculus.Interaction.Input.HandJointId id)=>ghost.Joint(id);
+            var wrist=J(Oculus.Interaction.Input.HandJointId.HandWristRoot);var index=J(Oculus.Interaction.Input.HandJointId.HandIndex1);
+            var middle=J(Oculus.Interaction.Input.HandJointId.HandMiddle1);var ring=J(Oculus.Interaction.Input.HandJointId.HandRing1);
+            var little=J(Oculus.Interaction.Input.HandJointId.HandPinky1);
+            if(!wrist || !index || !middle || !ring || !little)return Quaternion.identity;
+            var axis=ghost.Root.InverseTransformDirection(EmberdeepManaCrystal.HandAxis(wrist.position,index.position,middle.position,ring.position,little.position,ghost.Root.up));
+            return Vector3.Cross(axis,Vector3.up).sqrMagnitude>1e-8f?Quaternion.LookRotation(axis,Vector3.up):Quaternion.identity;
+        }
+
         public void Show(Action action)
         {
             if(built && action==Current)return;
-            if(model){model.gameObject.SetActive(false);Destroy(model.gameObject);}
-            left?.Dispose();right?.Dispose();
+            if(gem){gem.gameObject.SetActive(false);Destroy(gem.gameObject);gem=null;}
+            if(model){ParkHands();model.gameObject.SetActive(false);Destroy(model.gameObject);}
             if(!blue)
             {
                 blue=new Material(Resources.Load<Shader>("EmberdeepTutorial")){name="Tutorial blue model",renderQueue=3010};
@@ -38,7 +84,8 @@ namespace FireRescue
             }
             built=true;Current=action;AnimationTime=0;
             model=Node("Animated instruction model",transform,Vector3.zero);model.localRotation=Quaternion.Euler(12,-22,0);
-            if(action==Action.Goddess)model.localRotation=Quaternion.Euler(-40,-25,0);
+            // Gem touch: tipped toward the eye so the back of the gem hand, the crystal and the pressing finger read from above.
+            if(action==Action.Goddess)model.localRotation=Quaternion.Euler(-35,-12,0);
             if(IsSpell(action))model.localRotation=Quaternion.Euler(10,-28,0);
             if(action==Action.Hammer || action==Action.Slap)model.localRotation=Quaternion.identity;
             model.localScale=Vector3.one*.68f;
@@ -77,7 +124,7 @@ namespace FireRescue
             else if(action==Action.Goddess)
             {
                 hose=null;control=Node("Open palm direction",tool,Vector3.zero);
-                var circle=Node("Palm target circle",model,new Vector3(-.045f,-.16f,0)).gameObject.AddComponent<LineRenderer>();
+                var circle=Node("Palm target circle",model,new Vector3(GemHandAt.x,-PalmTargetDepth,GemHandAt.z)).gameObject.AddComponent<LineRenderer>();
                 circle.sharedMaterial=blue;circle.useWorldSpace=false;circle.loop=true;circle.positionCount=32;circle.startWidth=circle.endWidth=.004f;
                 for(int i=0;i<32;i++){float a=i*Mathf.PI/16;circle.SetPosition(i,new Vector3(Mathf.Cos(a)*.065f,0,Mathf.Sin(a)*.065f));}
             }
@@ -94,9 +141,17 @@ namespace FireRescue
                 else Shape(control,action==Action.Button || action==Action.Intake?PrimitiveType.Cylinder:PrimitiveType.Cube,Vector3.zero,
                     action==Action.Button || action==Action.Intake?new Vector3(.07f,.018f,.07f):new Vector3(.15f,.028f,.035f));
             }
-            left=new ModelHand(model,Ghost?pale:glove,true,Ghost);right=new ModelHand(model,Ghost?pale:glove,false,Ghost);
-            gem=null;
-            if(action==Action.Goddess){gem=Node("Left hand lesson crystal",left.Root,new Vector3(0,-.018f,0)).gameObject.AddComponent<EmberdeepManaCrystal>();}
+            EnsureHands();
+            foreach(var hand in new[]{left,right})
+            {
+                hand.Root.SetParent(model,false);hand.Root.localPosition=Vector3.zero;hand.Root.localRotation=Quaternion.identity;
+                hand.Root.gameObject.SetActive(true);
+            }
+            if(action==Action.Goddess)
+            {
+                gem=Node("Left hand lesson crystal",left.Root,Vector3.down*GemLift).gameObject.AddComponent<EmberdeepManaCrystal>();
+                gem.transform.localScale=Vector3.one*EmberdeepWaterTuning.GemScale;gem.transform.localRotation=LessonGemTilt(left)*Quaternion.AngleAxis(EmberdeepManaCrystal.GloveTilt,Vector3.right);
+            }
             water=Node("Demonstrated water",model,Vector3.zero).gameObject.AddComponent<LineRenderer>();water.sharedMaterial=pale;
             water.useWorldSpace=false;water.positionCount=8;water.startWidth=.009f;water.endWidth=.003f;water.numCapVertices=2;
             water.shadowCastingMode=ShadowCastingMode.Off;
@@ -107,6 +162,28 @@ namespace FireRescue
             caption.color=new Color(.68f,.92f,1);
             Animate(0);
             GetComponentInParent<EmberdeepLocalizedText>()?.RefreshLabels();
+        }
+        // Rig hands when the player has them (built once per demo), else the capsule pair. A rig that appears later (a
+        // desktop session that bound no hand yet) upgrades the hands on the next Show.
+        void EnsureHands()
+        {
+            bool rig=EmberdeepGhostHand.RigAvailable;
+            if(left!=null && right!=null && left.Root && right.Root && RigHands==rig)return;
+            left?.Dispose();right?.Dispose();left=right=null;
+            if(rig)
+            {
+                if(!ghostGlove)ghostGlove=EmberdeepGhostHand.CreateMaterial("Tutorial ghost glove");
+                EmberdeepGhostHand l=null,r=null;
+                if(EmberdeepGhostHand.TryCreate(transform,LeftHandName,true,ghostGlove,out l) && EmberdeepGhostHand.TryCreate(transform,RightHandName,false,ghostGlove,out r))
+                {left=l;right=r;return;}
+                l?.Dispose();r?.Dispose();
+            }
+            left=new ModelHand(transform,Ghost?pale:glove,true,Ghost);right=new ModelHand(transform,Ghost?pale:glove,false,Ghost);
+        }
+        void ParkHands()
+        {
+            if(left!=null && left.Root)left.Root.SetParent(transform,false);
+            if(right!=null && right.Root)right.Root.SetParent(transform,false);
         }
         void Update(){if(built)Animate(Time.unscaledDeltaTime);}
         public void Animate(float dt)
@@ -125,12 +202,22 @@ namespace FireRescue
             if(Current==Action.Hammer || Current==Action.Slap){AnimateHint(AnimationTime);return;}
             if(Current==Action.Goddess)
             {
-                left.Root.gameObject.SetActive(true);left.Root.localPosition=new Vector3(-.045f,0,0);left.Root.localRotation=Quaternion.LookRotation(Vector3.right,Vector3.down);
-                right.Root.localPosition=Vector3.Lerp(new Vector3(.22f,.09f,-.0255f),new Vector3(.045f,.023f,-.0255f),Mathf.SmoothStep(0,1,t-1.5f));
-                right.Root.localRotation=Quaternion.LookRotation(Vector3.left,Vector3.down);left.Draw(EmberdeepHandPoseKind.Free,0);right.Draw(EmberdeepHandPoseKind.Free,0,true);
+                left.Root.gameObject.SetActive(true);left.Root.localPosition=GemHandAt;left.Root.localRotation=GemHandRotation;
+                left.Draw(EmberdeepHandPoseKind.Free,0);
+                var tap=TapRotation;right.Root.localRotation=tap;right.Draw(EmberdeepHandPoseKind.Free,0,true);
+                // In from the thumb side and above, the last bit straight down; lifted straight up, then back out.
+                var touch=GemTouchPoint;var hover=touch+Vector3.up*TapHover;var away=touch+TapFrom;
+                var pad=t<1.5f?away:t<2.25f?Vector3.Lerp(away,hover,Mathf.SmoothStep(0,1,(t-1.5f)/.75f))
+                    :t<2.5f?Vector3.Lerp(hover,touch,Mathf.SmoothStep(0,1,(t-2.25f)/.25f))
+                    :t<4.5f?touch:t<4.8f?Vector3.Lerp(touch,hover,Mathf.SmoothStep(0,1,(t-4.5f)/.3f))
+                    :Vector3.Lerp(hover,away,Mathf.SmoothStep(0,1,(t-4.8f)/1.2f));
+                right.Root.localPosition=pad-tap*right.IndexPad;
                 bool cast=t>2.5f && t<4.5f;
-                if(cast){water.enabled=true;for(int i=0;i<8;i++)water.SetPosition(i,Vector3.Lerp(new Vector3(-.045f,-.018f,0),new Vector3(-.045f,-.16f,0),i/7f));}
-                if(t>4.5f)right.Root.localPosition+=Vector3.right*(t-4.5f)*.1f;
+                if(cast)
+                {
+                    water.enabled=true;var from=GemHandAt+Vector3.down*.02f;var to=new Vector3(GemHandAt.x,-PalmTargetDepth,GemHandAt.z);
+                    for(int i=0;i<8;i++)water.SetPosition(i,Vector3.Lerp(from,to,i/7f));
+                }
                 gem.SetFill(t<2.5f?1:t<4.5f?1-(t-2.5f)*.4f:.2f+(t-4.5f)*.53f);
                 caption.text=t<2.5f?"OPEN LEFT PALM: AIM":cast?"TOUCH LEFT HAND BACK: WATER":"LIFT FINGER: STOP / RECHARGE";
             }
@@ -180,11 +267,12 @@ namespace FireRescue
             if(Current==Action.Bolt)
             {
                 bool fist=t>1.2f && t<3.4f;float charge=Mathf.Clamp01((t-1.2f)/2);
-                left.Root.localPosition=new Vector3(-.07f,0,0);left.Root.localRotation=Quaternion.LookRotation(Vector3.forward,Vector3.left);
-                right.Root.localPosition=new Vector3(.09f,-.02f,-.03f);right.Root.localRotation=Quaternion.LookRotation(Vector3.forward,Vector3.right);
+                // Thumbs up, palms toward the middle: the left points, the right makes a fist beside it.
+                left.Root.localPosition=new Vector3(-.07f,0,0);left.Root.localRotation=Quaternion.LookRotation(Vector3.forward,Vector3.right);
+                right.Root.localPosition=new Vector3(.09f,-.02f,-.03f);right.Root.localRotation=Quaternion.LookRotation(Vector3.forward,Vector3.left);
                 // The left hand first forms the pointing shape, then holds it.
                 left.Draw(EmberdeepHandPoseKind.Free,0,t>=.6f);right.Draw(EmberdeepHandPoseKind.LeverGrip,fist?1:0);
-                var tip=left.Root.localPosition+new Vector3(0,.0255f,.10f);
+                var tip=left.Root.localPosition+left.Root.localRotation*left.IndexPad+Vector3.forward*.006f;
                 control.localPosition=tip;control.localScale=Vector3.one*(fist?.012f+.03f*charge:0);
                 if(t>=3.4f && t<4.1f)
                 {
@@ -197,7 +285,8 @@ namespace FireRescue
             {
                 float rise=Mathf.SmoothStep(0,1,t);bool spray=t>2 && t<4.4f,closed=t>=4.4f;
                 var palmsForward=Quaternion.LookRotation(Vector3.up,Vector3.forward);
-                left.Root.localPosition=new Vector3(-.075f,-.04f+.04f*rise,0);right.Root.localPosition=new Vector3(.075f,-.04f+.04f*rise,0);
+                // Wide enough that the real thumbs (pointing in, toward each other) never touch.
+                left.Root.localPosition=new Vector3(-.095f,-.04f+.04f*rise,0);right.Root.localPosition=new Vector3(.095f,-.04f+.04f*rise,0);
                 left.Root.localRotation=right.Root.localRotation=palmsForward;
                 // Both hands open as they rise, and close again to stop.
                 float closure=closed?1:1-Mathf.SmoothStep(0,1,t/.8f);
@@ -244,14 +333,15 @@ namespace FireRescue
             {
                 float t=time%1.6f,sweep=t<.35f?Mathf.SmoothStep(0,1,t/.35f):t<.7f?1:1-Mathf.SmoothStep(0,1,(t-.7f)/.8f);
                 right.Root.localPosition=new Vector3(Mathf.Lerp(.11f,-.11f,sweep),0,0);
-                // Palm faces the way it slaps.
-                // Fingers up, palm toward the panel: the player sees the back of a hand sweeping across, tipped into the sweep.
-                right.Root.localRotation=Quaternion.Euler(0,0,(sweep>0 && sweep<1?18:6)*(t<.7f?1:-1))*Quaternion.LookRotation(Vector3.up,Vector3.back);
+                // Fingers up, palm toward the panel (+Z): the player sees the back of a hand sweeping across, tipped into the
+                // sweep. On the camp's sheep the same frame lies palm down. (Before the real-mesh ghost the palm faced the
+                // eye; the plain capsule hid it.)
+                right.Root.localRotation=Quaternion.Euler(0,0,(sweep>0 && sweep<1?18:6)*(t<.7f?1:-1))*Quaternion.LookRotation(Vector3.up,Vector3.forward);
                 // Flat and open through the slap; fingers relax on the slow way back.
                 right.Draw(EmberdeepHandPoseKind.LeverGrip,t<.7f?0:.3f*Mathf.Sin(Mathf.Clamp01((t-.7f)/.8f)*Mathf.PI));
             }
         }
-        void PoseHand(ModelHand h,Transform anchor,EmberdeepHandPoseKind kind,Vector3 offset,float curl,bool isLeft)
+        void PoseHand(IEmberdeepDemoHand h,Transform anchor,EmberdeepHandPoseKind kind,Vector3 offset,float curl,bool isLeft)
         {
             var pose=EmberdeepHandPose.GripContact(kind,isLeft);
             h.Root.SetPositionAndRotation(anchor.TransformPoint(pose.position)+model.TransformVector(offset),anchor.rotation*pose.rotation);
@@ -266,10 +356,17 @@ namespace FireRescue
             var go=GameObject.CreatePrimitive(type);go.name="Blue demonstration geometry";go.transform.SetParent(parent,false);go.transform.localPosition=at;go.transform.localScale=scale;
             var c=go.GetComponent<Collider>();c.enabled=false;Destroy(c);var r=go.GetComponent<MeshRenderer>();r.sharedMaterial=blue;r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
         }
-        void OnDestroy(){left?.Dispose();right?.Dispose();if(blue)Destroy(blue);if(pale)Destroy(pale);if(glove)Destroy(glove);}
-        sealed class ModelHand
+        void OnDestroy()
         {
-            public readonly Transform Root;
+            left?.Dispose();right?.Dispose();
+            if(blue)Destroy(blue);if(pale)Destroy(pale);if(glove)Destroy(glove);if(ghostGlove)Destroy(ghostGlove);
+        }
+        // The capsule fallback. Real anatomy since round 2 (2026-12-05): palm +Y, fingers +Z, a right thumb on +X and the
+        // index beside it (it used to be mirrored, a left-hand shape on the right side), so poses read as on the rig hand.
+        sealed class ModelHand : IEmberdeepDemoHand
+        {
+            public Transform Root {get;}
+            public Vector3 IndexPad {get;private set;}
             readonly Mesh mesh;
             readonly bool left;
             readonly List<Vector3> v=new(600);
@@ -279,7 +376,7 @@ namespace FireRescue
             readonly bool plain; // ghost hints: one pale tone instead of the glove's suede, leather and fleece
             public ModelHand(Transform parent,Material material,bool isLeft,bool plainTone=false)
             {
-                left=isLeft;plain=plainTone;Root=Node(isLeft?"Left demonstration hand":"Right demonstration hand",parent,Vector3.zero);
+                left=isLeft;plain=plainTone;Root=Node(isLeft?LeftHandName:RightHandName,parent,Vector3.zero);
                 mesh=new Mesh{name="Articulated tutorial hand"};mesh.MarkDynamic();Root.gameObject.AddComponent<MeshFilter>().sharedMesh=mesh;
                 var r=Root.gameObject.AddComponent<MeshRenderer>();r.sharedMaterial=material;r.shadowCastingMode=ShadowCastingMode.Off;r.receiveShadows=false;
             }
@@ -294,16 +391,18 @@ namespace FireRescue
                 for(int f=0;f<5;f++)
                 {
                     bool thumb=f==0;float side=left?-1:1;
-                    var p=thumb?new Vector3(-side*.030f,0,-.01f):new Vector3((f-2.5f)*.017f,0,.025f);
+                    var p=thumb?new Vector3(side*.030f,0,-.01f):new Vector3(side*(2.5f-f)*.017f,0,.025f);
                     float authored=EmberdeepHandPose.Curl(kind,(Oculus.Interaction.Input.HandFinger)f);
                     float bend=closure*authored;
-                    if(pointing)bend=f==(left?4:1)?0:.85f;
-                    var q=thumb?Quaternion.Euler(0,-side*48,0):Quaternion.identity;
+                    if(pointing)bend=f==1?0:.85f;
+                    var q=thumb?Quaternion.Euler(0,side*48,0):Quaternion.identity;
                     for(int j=0;j<3;j++)
                     {
                         q*=Quaternion.Euler(-bend*(j==0?65:85),0,0);
-                        var end=p+q*Vector3.forward*(thumb?.019f:j==0?.027f:.019f);
+                        var along=q*Vector3.forward;
+                        var end=p+along*(thumb?.019f:j==0?.027f:.019f);
                         Limb(p,end,thumb?.009f:.0075f,thumb?.009f:.0075f,j==2?Pad:Suede);p=end;
+                        if(f==1 && j==2)IndexPad=end-along*.004f+q*Vector3.up*.0075f;
                     }
                 }
                 mesh.Clear();mesh.SetVertices(v);mesh.SetColors(tones);mesh.SetTriangles(indices,0);mesh.RecalculateNormals();mesh.RecalculateBounds();
@@ -323,7 +422,11 @@ namespace FireRescue
                 for(int ring=0;ring<3;ring++)for(int side=0;side<sides;side++)
                 {int a0=start+ring*sides+side,b0=start+ring*sides+(side+1)%sides;indices.Add(a0);indices.Add(b0);indices.Add(a0+sides);indices.Add(b0);indices.Add(b0+sides);indices.Add(a0+sides);}
             }
-            public void Dispose(){if(mesh)Object.Destroy(mesh);}
+            public void Dispose()
+            {
+                if(mesh)Object.Destroy(mesh);
+                if(Root){Root.gameObject.SetActive(false);Object.Destroy(Root.gameObject);}
+            }
         }
     }
 }

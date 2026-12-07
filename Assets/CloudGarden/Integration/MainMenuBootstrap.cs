@@ -9,9 +9,27 @@ using UnityEngine.InputSystem;
 
 namespace CloudGarden.Integration
 {
+    // Where the player left the collection table after moving it by its handles. Kept for the app run, so the
+    // table is where they put it when a game returns, also when the menu scene was unloaded in between.
+    public static class CollectionMenuPose
+    {
+        public static bool IsSet { get; private set; }
+        public static Pose Pose { get; private set; }
+        public static void Set(Pose pose) { Pose=pose; IsSet=true; }
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void Reset() { IsSet=false; Pose=default; }
+    }
+
     public sealed class MainMenuBootstrap : MonoBehaviour
     {
+        // Table centre from the eyes: forward, and how far below. A seated or standing reach to the lever and the
+        // dock; the side handles then span about 70 degrees. The player can move it by the handles.
+        public const float CollectionDistance=.70f, CollectionBelowEye=.42f;
         public GameObject PlayerPrefab;
+        // The mini-game collection table (Assets/CrystalTable/CrystalTableMenu.prefab). When set it replaces the
+        // mode cards: one instance at scale 1 under the menu's movable root, Panel.
+        public GameObject CollectionPrefab;
+        public Transform Collection { get; private set; }
         public Material PanelMaterial, CardMaterial, AccentMaterial;
         public Light MenuLight;
         public Transform Panel { get; private set; }
@@ -63,11 +81,19 @@ namespace CloudGarden.Integration
         }
         void BuildMenu()
         {
+            if(CollectionPrefab)
+            {
+                Panel=new GameObject("Collection menu root").transform; Panel.SetParent(transform,false);
+                Collection=Instantiate(CollectionPrefab,Panel).transform;
+                Collection.localPosition=Vector3.zero; Collection.localRotation=Quaternion.identity; Collection.localScale=Vector3.one;
+                return;
+            }
             Panel=new GameObject("Mode selection panel").transform; Panel.SetParent(transform,false);
             Box("Menu background",Panel,Vector3.zero,new Vector3(1.28f,1.22f,.018f),PanelMaterial,false);
             Label(Panel,"META HACKTHONE",new Vector3(-.57f,.52f,-.022f),.023f,new Color(.3f,1,.82f));
             Label(Panel,"Choose your mode",new Vector3(-.57f,.435f,-.022f),.052f,Color.white);
-            AddMode(GameMode.Sandbox,"WORKBENCH BUILD","Build on a compact bench.",new Vector2(0,.26f),()=>Navigation.EnterSandbox());
+            AddMode(GameMode.Sandbox,"WORKBENCH BUILD","Build on a compact bench.",new Vector2(-.305f,.26f),()=>Navigation.EnterSandbox());
+            AddMode(GameMode.HandFleet,"HANDFLEET","Hand-controlled bullet hell.",new Vector2(.305f,.26f));
             AddMode(GameMode.NarrowGap,"Narrow Gap","Build. Aim. Fit through.",new Vector2(-.305f,.045f));
             AddMode(GameMode.Shadow,"Shadow","Objects become shadow puzzles.",new Vector2(.305f,.045f));
             AddMode(GameMode.CarWorkshop,"Car Workshop","Create, connect, and drive.",new Vector2(-.305f,-.17f));
@@ -112,9 +138,18 @@ namespace CloudGarden.Integration
             else player.ViewCamera.backgroundColor=Color.clear;
             RenderSettings.fog=false;
             var head=player.ViewCamera.transform;
-            var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up).normalized;
-            if(forward.sqrMagnitude<.1f) forward=Vector3.forward;
-            Panel.SetPositionAndRotation(head.position+forward*1.55f-Vector3.up*.10f,Quaternion.LookRotation(forward));
+            // Awake may precede the first tracked head pose. Start retries once tracking is ready.
+            bool ready=!player.IsXR || head.position.y-player.FloorHeight>.4f;
+            var anchor=SessionViewPose.IsSet?SessionViewPose.Pose:ready?SessionViewPose.CaptureOnce(head.position,head.rotation):new Pose(head.position,Quaternion.identity);
+            if(Collection)
+            {
+                // The player faces the table from its -Z side. Once they have moved it, it stays where they put it.
+                if(CollectionMenuPose.IsSet) Panel.SetPositionAndRotation(CollectionMenuPose.Pose.position,CollectionMenuPose.Pose.rotation);
+                else Panel.SetPositionAndRotation(anchor.position+anchor.rotation*Vector3.forward*CollectionDistance-Vector3.up*CollectionBelowEye,anchor.rotation);
+                // Desktop: look down at the deck.
+                if(!player.IsXR) player.DesktopCamera.transform.rotation=Quaternion.LookRotation(Panel.position+Vector3.up*.08f-player.DesktopCamera.transform.position,Vector3.up);
+            }
+            else Panel.SetPositionAndRotation(anchor.position+anchor.rotation*Vector3.forward*1.55f-Vector3.up*.10f,anchor.rotation);
             SetStatus(DesignModeSession.Enabled?"Choose a level. Its test car loads automatically.":"Choose a mode to begin.");
             ArmInput();
         }
@@ -130,7 +165,7 @@ namespace CloudGarden.Integration
         public void SetStatus(string message) { if(status) status.text=message; }
         public void TogglePlacement()
         {
-            if(Navigation.IsTransitioning) return;
+            if(Navigation.IsTransitioning || !placementButton) return;
             if(PlacementActive) { Placement.Cancel(); EndPlacement("Placement cancelled. Your previous play area is unchanged."); return; }
             Placement.Begin(); placementLabel.text="Cancel placement";
             SetStatus("Release your pinch, point at the floor, then pinch to place.");
@@ -138,6 +173,7 @@ namespace CloudGarden.Integration
         }
         void EndPlacement(string message)
         {
+            if(!placementButton) return;
             placementLabel.text="Place / Move Play Area";
             foreach(var button in modeButtons) button.Interactable=true;
             SetStatus(message); ArmInput();
@@ -146,6 +182,8 @@ namespace CloudGarden.Integration
         {
             if(!Visible) return;
             if(DesignModeSession.Enabled) return;
+            // The collection table reads hands and the mouse itself (CrystalTable.Integration).
+            if(Collection) return;
             var player=Navigation.Player;
             // Bind independently of gameplay adapters, which do not exist at cold startup.
             if(Time.unscaledTime>=nextBinding)
@@ -196,7 +234,7 @@ namespace CloudGarden.Integration
             }
             else
             {
-                float width=Mathf.Min(440,Screen.width-28),height=Mathf.Min(420,Screen.height-28);
+                float width=Mathf.Min(440,Screen.width-28),height=Mathf.Min(450,Screen.height-28);
                 GUILayout.BeginArea(new Rect((Screen.width-width)*.5f,(Screen.height-height)*.5f,width,height),GUI.skin.box);
                 GUILayout.Label("DESIGN MODE",new GUIStyle(GUI.skin.label){fontSize=24,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter});
                 GUILayout.Label("Choose a level to test without a headset.");

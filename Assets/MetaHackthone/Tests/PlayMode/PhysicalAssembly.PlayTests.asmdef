@@ -1,5 +1,5 @@
 {
   "name": "PhysicalAssembly.PlayTests",
-  "references": ["PhysicalAssembly.Runtime", "PhysicalAssembly.MetaXR", "Oculus.Interaction", "Unity.InputSystem"],
+  "references": ["PhysicalAssembly.Runtime", "PhysicalAssembly.MetaXR", "Oculus.Interaction", "Oculus.VR", "Unity.InputSystem", "Unity.XR.OpenXR", "Unity.XR.OpenXRPico", "Unity.RenderPipelines.Universal.Runtime"],
   "optionalUnityReferences": ["TestAssemblies"]
 }

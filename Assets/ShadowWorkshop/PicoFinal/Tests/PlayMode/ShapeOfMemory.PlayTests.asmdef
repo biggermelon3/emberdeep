@@ -2,8 +2,10 @@
   "name": "ShapeOfMemory.PlayTests",
   "references": [
     "ShapeOfMemory",
+    "Unity.Localization",
     "ShadowWorkshop.Runtime",
     "ShadowWorkshop.Integration",
+    "PhysicalAssembly.Runtime",
     "PhysicalAssembly.MetaXR",
     "Oculus.Interaction",
     "Unity.TextMeshPro"

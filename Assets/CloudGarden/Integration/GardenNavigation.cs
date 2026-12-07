@@ -9,13 +9,14 @@ using UnityEngine.SceneManagement;
 
 namespace CloudGarden.Integration
 {
-    public enum GameMode { CarWorkshop, NarrowGap, Sandbox, Shadow, CloudGarden, FireRescue }
+    public enum GameMode { CarWorkshop, NarrowGap, Sandbox, Shadow, CloudGarden, HandFleet, FireRescue } // new modes go last: saved values are numbers
 
     // The menu owns the player and navigation; gameplay scenes own their content.
     public sealed class GardenNavigation : MonoBehaviour
     {
         public const string MenuScene="MainMenu", WorkshopScene="Workshop", GardenScene="CloudGardenDemo",
-            NarrowGapScene="NarrowGap", DownhillScene="DownhillSandbox", ShadowScene="EverydayObjects", FireScene="FireRescue";
+            NarrowGapScene="NarrowGap", DownhillScene="DownhillSandbox", ShadowScene="EverydayObjects", HandFleetScene="HandFleet",
+            FireScene="EmberdeepFireground"; // same name as EmberdeepSession.FireScene; this assembly cannot reference FireRescue
         public static GardenNavigation Current { get; private set; }
         public MetaPlayerRig Player { get; private set; }
         public MainMenuBootstrap Menu { get; private set; }
@@ -24,7 +25,8 @@ namespace CloudGarden.Integration
         public bool InNarrowGap => activeScene==NarrowGapScene;
         public bool InDownhill => activeScene==DownhillScene;
         public bool InFire => activeScene==FireScene;
-        public bool InShadow => activeScene!=null && activeScene!=WorkshopScene && !InGarden && !InNarrowGap && !InDownhill && !InFire;
+        public bool InHandFleet => activeScene==HandFleetScene;
+        public bool InShadow => activeScene==ShadowScene || activeScene=="ThreeWishes" || activeScene=="MoonCourier" || activeScene=="ShadowWorkshop" || activeScene=="TorchLevels" || activeScene=="TorchLevels2" || activeScene=="ShadowGym";
         public bool InMainMenu => activeScene==null && Menu;
         public Func<bool> ShadowBusy { get; set; }
         public WorkshopBootstrap DownhillWorkshop { get; set; }
@@ -70,6 +72,7 @@ namespace CloudGarden.Integration
         { Player=player; activeScene=DownhillScene; }
         public void InitializeStandaloneFire(MetaPlayerRig player) { Player=player; activeScene=FireScene; }
         public void InitializeStandaloneShadow(MetaPlayerRig player,string sceneName) { Player=player; activeScene=sceneName; }
+        public void InitializeStandaloneHandFleet(MetaPlayerRig player) { Player=player; activeScene=HandFleetScene; }
 
         public void AttachMenu(MainMenuBootstrap menu,MetaPlayerRig player)
         {
@@ -80,7 +83,7 @@ namespace CloudGarden.Integration
         }
         public static string SceneFor(GameMode mode) => mode switch {
             GameMode.CarWorkshop=>WorkshopScene,GameMode.NarrowGap=>NarrowGapScene,GameMode.Sandbox=>DownhillScene,
-            GameMode.Shadow=>ShadowScene,GameMode.CloudGarden=>GardenScene,GameMode.FireRescue=>FireScene,_=>throw new ArgumentOutOfRangeException(nameof(mode)) };
+            GameMode.Shadow=>ShadowScene,GameMode.CloudGarden=>GardenScene,GameMode.HandFleet=>HandFleetScene,GameMode.FireRescue=>FireScene,_=>throw new ArgumentOutOfRangeException(nameof(mode)) };
         public bool TrySetDesignMode(bool enabled)
         {
 #if UNITY_EDITOR
@@ -127,6 +130,16 @@ namespace CloudGarden.Integration
             IsTransitioning=false; EnterSandbox();
         }
         public void EnterMode(GameMode mode) => EnterScene(SceneFor(mode));
+        // Opens a scene that was loaded ahead of time with its roots switched off (the Crystal Table loads the game
+        // whose crystal is in the holder): the same transition as EnterScene, but the scene is switched on instead
+        // of loaded. Falls back to a normal load if that scene is no longer there.
+        public void EnterStaged(string scene,IReadOnlyList<GameObject> roots)
+        {
+            staged=roots; stagedScene=scene;
+            EnterScene(scene);
+            if(!IsTransitioning) { staged=null; stagedScene=null; }
+        }
+        IReadOnlyList<GameObject> staged; string stagedScene;
         public void EnterGarden() => EnterMode(GameMode.CloudGarden);
         public void EnterShadow() => EnterMode(GameMode.Shadow);
         public void EnterNarrowGap() => EnterMode(GameMode.NarrowGap);
@@ -161,12 +174,14 @@ namespace CloudGarden.Integration
         public void ReturnToMainMenu()
         {
             if(IsTransitioning || activeScene==null || !CanLeave()) return;
+            // A one-game APK (Build and Run's SnapCar) has no main menu to go back to: leaving quits, as Hand Fleet's does.
+            if(!Menu && !Application.CanStreamedLevelBeLoaded(MenuScene)) { Application.Quit(); return; }
             IsTransitioning=true; StartCoroutine(Transition(null));
         }
         public void Notify(string message) { Status=message; if(Menu) Menu.SetStatus(message); }
         static string DisplayName(string scene) => scene switch {
             WorkshopScene=>"Car Workshop",NarrowGapScene=>"Narrow Gap",DownhillScene=>"Sandbox",
-            ShadowScene=>"Shadow",GardenScene=>"Cloud Garden",FireScene=>"Fire Rescue",_=>scene };
+            ShadowScene=>"Shadow",GardenScene=>"Cloud Garden",HandFleetScene=>"HandFleet",_=>scene };
 
         IEnumerator EnsureMenu()
         {
@@ -200,7 +215,7 @@ namespace CloudGarden.Integration
                 // A normal Sandbox launch begins the campaign, never a retained
                 // Level 2 preview/test. A Level 1 construction can still resume.
                 if(DownhillWorkshop && (!DownhillWorkshop.Downhill.Settings.Campaign ||
-                    DownhillWorkshop.Downhill.CurrentCourse!=SandboxCourseId.GravityGarage))
+                    DownhillWorkshop.Downhill.CurrentCourse!=SandboxCourseId.BeautifulCorner))
                 {
                     retained.Remove(DownhillScene);
                     var previous=SceneManager.GetSceneByName(DownhillScene);
@@ -231,7 +246,7 @@ namespace CloudGarden.Integration
                     {
                         owner.World.Collisions.Reapply();
                         if(!DesignModeSession.Enabled && PlayAreaPose.IsSet && saved.PlacementVersion!=PlayAreaPose.Version)
-                        { owner.ApplyPlayArea(PlayAreaPose.Pose); if(!Player.IsXR) owner.GetComponent<DesktopInputAdapter>().FramePlatform(); }
+                        { owner.ApplyPlayAreaAnchor(PlayAreaPose.Pose); if(!Player.IsXR) owner.GetComponent<DesktopInputAdapter>().FramePlatform(); }
                     }
                     Physics.SyncTransforms();
                     foreach(var motion in saved.Motion) if(motion.body)
@@ -239,6 +254,19 @@ namespace CloudGarden.Integration
                     retained.Remove(destination); Menu.SetVisible(false); IsTransitioning=false; yield break;
                 }
                 retained.Remove(destination);
+            }
+
+            var ready=staged; bool useStaged=stagedScene==destination; staged=null; stagedScene=null;
+            if(useStaged && ready!=null)
+            {
+                var prepared=SceneManager.GetSceneByName(destination);
+                if(prepared.IsValid() && prepared.isLoaded)
+                {
+                    foreach(var root in ready) if(root) root.SetActive(true);
+                    SceneManager.SetActiveScene(prepared); activeScene=destination;
+                    yield return null; // Entry Start methods bind the player and gameplay adapters.
+                    Menu.SetVisible(false); IsTransitioning=false; yield break;
+                }
             }
 
             AsyncOperation load=null;

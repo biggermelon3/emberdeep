@@ -23,6 +23,8 @@ Shader "Emberdeep/V2 Shallow Creek"
             // (camp, legacy flow) this runs on _Time as before, and the grade is 0 outside Plan.
             float _EmberdeepClock, _EmberdeepClockOn, _EmberdeepPlanGrade; float4 _EmberdeepPlanFlood;
             float EmberdeepTime(){return lerp(_Time.y,_EmberdeepClock,_EmberdeepClockOn);}
+            // Time of day (LoopSpec §8.1, EmberdeepDaylight): board grade, rgb tint, a strength; unset 0 = none.
+            float4 _EmberdeepDayGrade;
             // Time stopped: a whitish chalk grade everywhere outside the flood radius (world xz around the board
             // centre), which grows from the centre when the fire resumes; a thin warm band marks its front.
             half3 EmberdeepGrade(half3 color,float3 world,half strength)
@@ -31,7 +33,8 @@ Shader "Emberdeep/V2 Shallow Creek"
                 float d=distance(world.xz,_EmberdeepPlanFlood.xz);
                 half outside=smoothstep(_EmberdeepPlanFlood.w-.05,_EmberdeepPlanFlood.w,d);
                 half lum=dot(color,half3(.299,.587,.114));
-                color=lerp(color,(lum*.55+.47)*half3(1,.985,.955),_EmberdeepPlanGrade*outside*strength);
+                half3 chalk=(lum*.55+.47)*half3(1,.985,.955)*lerp(half3(1,1,1),(half3)_EmberdeepDayGrade.rgb,(half)_EmberdeepDayGrade.a);
+                color=lerp(color,chalk,_EmberdeepPlanGrade*outside*strength);
                 half front=saturate(1-abs(d-_EmberdeepPlanFlood.w)/.05)*step(.001,_EmberdeepPlanFlood.w);
                 return color+half3(1,.62,.30)*front*_EmberdeepPlanGrade*strength*.35;
             }
@@ -79,6 +82,7 @@ Shader "Emberdeep/V2 Shallow Creek"
                 float bankFilter=1-smoothstep(.6,2.4,fwidth(p.x*5.3+cross*4));
                 float bank=smoothstep(.82,.99,shore)*smoothstep(.35,.85,bankWave)*bankFilter;
                 color=lerp(color,_FoamColor.rgb,bank*.18);
+                color.rgb=lerp(color.rgb,color.rgb*_EmberdeepDayGrade.rgb,_EmberdeepDayGrade.a);
                 color=EmberdeepGrade(color,i.world,1);
                 return half4(color,1);
             }

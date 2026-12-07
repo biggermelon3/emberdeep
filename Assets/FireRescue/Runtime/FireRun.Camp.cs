@@ -8,7 +8,8 @@ namespace FireRescue
     // (EmberdeepCampPlay) sets heat, fire and sheep motion itself. Legacy rules, so the VFX sees no wind.
     public sealed partial class FireRun
     {
-        public static FireRun CampScene(Vector3[] fires,Vector3[] sheep)
+        // kinds: the animal per spot (the finale's saved flock, EmberdeepCampPlay.GatherFlock); null: all sheep (the camp's own).
+        public static FireRun CampScene(Vector3[] fires,Vector3[] sheep,EmberdeepAnimal[] kinds=null)
         {
             var run=new FireRun(false);
             run.Trees=new Tree[fires.Length];
@@ -17,7 +18,8 @@ namespace FireRescue
             run.Animals=new Animal[sheep.Length];
             for(int i=0;i<sheep.Length;i++)
                 // Rescued: pettable, never grabbable; StateTime past the coin pop.
-                run.Animals[i]=new Animal{Position=sheep[i],Home=sheep[i],Refuge=sheep[i],Pasture=sheep[i],State=AnimalState.Rescued,StateTime=10,AnimationTime=i*.73f};
+                run.Animals[i]=new Animal{Position=sheep[i],Home=sheep[i],Refuge=sheep[i],Pasture=sheep[i],State=AnimalState.Rescued,StateTime=10,AnimationTime=i*.73f,
+                    Kind=kinds!=null && i<kinds.Length?kinds[i]:EmberdeepAnimal.Sheep};
             return run;
         }
     }

@@ -14,6 +14,7 @@ namespace FireRescue
             public Quaternion GripRotation;
             public Vector3 Contact;
             public float Closure;
+            public float? ControllerTrigger;
             public bool Usable=>Valid && float.IsFinite(Contact.sqrMagnitude) && float.IsFinite(Palm.position.sqrMagnitude)
                 && float.IsFinite(Closure) && Closure>=0 && Closure<=1 &&
                 float.IsFinite(Palm.rotation.x+Palm.rotation.y+Palm.rotation.z+Palm.rotation.w)
@@ -160,10 +161,11 @@ namespace FireRescue
                     }
                 }
             }
-            if(owner.Closure<=EmberdeepSqueeze.StopFire)needsRelax=false;
+            float squeeze=owner.ControllerTrigger ?? owner.Closure;
+            if(squeeze<=EmberdeepSqueeze.StopFire)needsRelax=false;
             UpdateNozzle(tool,other,dt);
             bool ready=!lostSupport && !adjusting && Region==FireToolRegion.Trigger && (!tool.Nozzle || NozzleHeld);
-            trigger.Sample(ready,owner.Closure,dt);
+            trigger.Sample(ready,squeeze,dt);
             // Full opening cancels cannon charge rather than releasing a shot,
             // before a verified open-palm dwell releases into the hover.
             TriggerValid=ready && !open;Firing=TriggerValid && trigger.Closed;

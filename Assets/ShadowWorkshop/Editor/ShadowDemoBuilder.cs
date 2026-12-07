@@ -17,7 +17,6 @@ namespace ShadowWorkshopIntegration.Editor
         public const string Torch2 = "Assets/ShadowWorkshop/Scenes/TorchLevels2.unity";
         // Iteration 2 is self-contained: its scene cycles only its own levels.
         public static readonly string[] Torch2Levels = {"Birthday","BonVoyage","GoodMorning","Home"};
-        [MenuItem("MetaHackthone/Shadow Workshop/Create or rebuild scenes")]
         public static void Build()
         {
             if (EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play mode first.");
@@ -61,14 +60,11 @@ namespace ShadowWorkshopIntegration.Editor
         }
         // The workshop's Shadow Workshop button loads this scene (GardenNavigation.ShadowScene), so it opens on
         // A LIFE. Every shadow level is still reachable from any shadow scene through PREV / NEXT.
-        [MenuItem("MetaHackthone/Shadow Workshop/Create everyday-objects scene")]
         public static void BuildEveryday() => BuildEntry("ALife", Everyday, true, "EVERYDAY_SCENE_READY");
         // Direct editor entry for the flashlight levels. PREV / NEXT also reach them from any shadow scene, so this
         // scene stays out of the build list.
-        [MenuItem("MetaHackthone/Shadow Workshop/Create torch-levels scene")]
         public static void BuildTorch() => BuildEntry("Encore", Torch, false, "TORCH_SCENE_READY");
         // Second iteration: fixed lamps, the player poses the pile. Not in the build list, like TorchLevels.
-        [MenuItem("MetaHackthone/Shadow Workshop/Create torch-levels-2 scene")]
         public static void BuildTorch2() => BuildEntry(Torch2Levels[0], Torch2, false, "TORCH2_SCENE_READY", Torch2Levels);
         static void BuildEntry(string level, string path, bool register, string done, string[] playlist = null)
         {
@@ -80,11 +76,8 @@ namespace ShadowWorkshopIntegration.Editor
             try { CreateScene(level, path, player, playlist); if (register) AddToBuild(path); AssetDatabase.SaveAssets(); Debug.Log(done); }
             finally { if(setup.Any(s=>s.isLoaded && s.isActive)) EditorSceneManager.RestoreSceneManagerSetup(setup); }
         }
-        [MenuItem("MetaHackthone/Shadow Workshop/Play Everyday Objects")]
         public static void PlayEveryday() => PlayEntry(Everyday, BuildEveryday);
-        [MenuItem("MetaHackthone/Shadow Workshop/Play Torch Levels")]
         public static void PlayTorch() => PlayEntry(Torch, BuildTorch);
-        [MenuItem("MetaHackthone/Shadow Workshop/Play Torch Levels 2")]
         public static void PlayTorch2() => PlayEntry(Torch2, BuildTorch2);
         static void PlayEntry(string path, Action build)
         {
@@ -92,13 +85,11 @@ namespace ShadowWorkshopIntegration.Editor
             if (!File.Exists(path)) build();
             EditorSceneManager.OpenScene(path); EditorApplication.isPlaying = true;
         }
-        [MenuItem("MetaHackthone/Shadow Workshop/Play Three Wishes")]
         public static void Play()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             EditorSceneManager.OpenScene(Entry); EditorApplication.isPlaying = true;
         }
-        [MenuItem("MetaHackthone/Shadow Workshop/Build Windows preview")]
         public static void BuildWindows()
         {
             Directory.CreateDirectory("Builds/ShadowWorkshop");

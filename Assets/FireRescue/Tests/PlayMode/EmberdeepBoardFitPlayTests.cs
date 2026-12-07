@@ -104,15 +104,23 @@ namespace FireRescue.Tests
                 Capture(game,folder+"/seated-stage"+stage+".png",reach.MidAngle);
                 Capture(game,folder+"/seated-stage"+stage+"-rim.png",reach.MidAngle+12);
                 CaptureFromAbove(game,folder+"/above-stage"+stage+".png");
-                // Reach targets since headset test 4 (2026-11-22, default options -14 / +12 cm, measured flat): front row
-                // ~52 cm, back row ~80 cm, board top ~50 cm below the eye, ~37 deg to the middle of 4 rows (~39 for 3).
-                Assert.AreEqual(.52f,reach.FrontRow,.02f,line);Assert.AreEqual(.50f,reach.Drop,.005f,line);
-                if(stage==5)Assert.AreEqual(.796f,reach.BackRow,.015f,line);else Assert.LessOrEqual(reach.BackRow,.81f,line);
-                Assert.That(reach.MidAngle,Is.InRange(35f,41f),line);
+                // Reach targets since the owner's playtest round 2 (2026-12-05, default options -14 / +22 cm, measured flat; it
+                // was +12 after headset test 4): front row ~62 cm, back row ~90 cm, board top ~50 cm below the eye, ~33 deg to
+                // the middle of 4 rows (~35 for 3). The back rows are a seated lean away; tilted (the default) they come ~4 cm nearer.
+                // Owner 2026-12-06 (reach): WELL HOLLOW (1) and WINDY RIDGE (3) keep the rows as painted (front .80 / .71 m, back
+                // up to ~1.13 m); the other levels keep the targets.
+                bool painted=stage==1 || stage==3;Assert.AreEqual(.50f,reach.Drop,.005f,line);
+                if(painted){Assert.That(reach.FrontRow,Is.InRange(.60f,.82f),line);Assert.LessOrEqual(reach.BackRow,1.15f,line);Assert.That(reach.MidAngle,Is.InRange(26f,37f),line);}
+                else
+                {
+                    Assert.AreEqual(.62f,reach.FrontRow,.02f,line);
+                    if(stage==5)Assert.AreEqual(.896f,reach.BackRow,.015f,line);else Assert.LessOrEqual(reach.BackRow,.91f,line);
+                    Assert.That(reach.MidAngle,Is.InRange(31f,37f),line);
+                }
                 Assert.Greater(reach.EdgeDistance,.2f,"the plinth's front tip stays off the chest: "+line);
-                Assert.Less(reach.BackEdge,1.16f,line); // +6 cm since headset test 4
-                // Headset test 3 (2026-11-22): at the default seat the pump cap is PumpCapBelowEye (~30 cm) under the eye and
-                // PumpAhead (~27.5 cm) ahead of it (was ~42 / ~32 cm).
+                Assert.Less(reach.BackEdge,1.26f,line); // +10 cm since 2026-12-05
+                // At the default seat the pump cap is PumpCapBelowEye (~30 cm) under the eye (headset test 3) and PumpAhead
+                // (25 cm since 2026-12-05; it no longer follows the board's distance) ahead of it.
                 Assert.AreEqual(EmberdeepBoardLayout.PumpCapBelowEye,-reach.Pump.y,.005f,"pump cap at chest height: "+line);
                 Assert.AreEqual(EmberdeepBoardLayout.PumpAhead,reach.Pump.z,.005f,"pump cap within a bent arm: "+line);
                 Assert.That(Mathf.Abs(reach.Pump.x),Is.InRange(.3f,.45f),"pump beside the board on the water-hand side: "+line);
@@ -152,9 +160,10 @@ namespace FireRescue.Tests
                 var after=Measure(game);
                 Assert.AreEqual(before.Drop-.08f,after.Drop,.002f);Assert.AreEqual(before.FrontRow+.06f,after.FrontRow,.002f);
                 Assert.Less(Quaternion.Angle(rotation,game.Arena.rotation),.01f);
-                // The pump follows the distance 1:1 and half the height (EmberdeepBoardLayout.PumpHeightFollow).
+                // The pump follows half the height (EmberdeepBoardLayout.PumpHeightFollow) and, since 2026-12-05, not the distance:
+                // it stays PumpAhead ahead of the eye (EmberdeepBoardLayout.PumpForwardFor).
                 Assert.AreEqual(.08f*EmberdeepBoardLayout.PumpHeightFollow,after.Pump.y-before.Pump.y,.002f,"the pump follows half the height");
-                Assert.AreEqual(.06f,after.Pump.z-before.Pump.z,.002f,"the pump follows the distance");
+                Assert.AreEqual(0,after.Pump.z-before.Pump.z,.002f,"the pump stays when the board goes back");
                 EmberdeepPlayArea.ResetToDefault();EmberdeepPlayArea.SetTilted(false);yield return null; // the reset tilts it (the default since headset test 4)
                 Assert.Less(Vector3.Distance(position,game.Arena.position),.001f,"back to the default");
             }

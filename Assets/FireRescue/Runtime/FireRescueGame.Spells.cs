@@ -15,8 +15,9 @@ namespace FireRescue
             id==FireEquipmentId.PressureCannon?new Color(1,.55f,.12f):new Color(.06f,.65f,1);
     }
 
-    // Gesture spells WATER BOLT, RAIN FAN and WATER ORB. LoopSpec §11 cuts them from the
-    // production flow; they are only owned with EmberdeepSession.PlaytestAllSpells.
+    // Gesture spells WATER BOLT, RAIN FAN and WATER ORB. LoopSpec §11 cuts the bolt and the orb from the
+    // production flow; they are only owned with EmberdeepSession.PlaytestAllSpells. The RAIN FAN is back
+    // (owner 2026-12-03, LoopSpec §3.8): from the gem, on levels that flag it (FireRun.FanUnlocked).
     // Gestures decide intent, FireRun owns every unit of water, and the shared
     // WaterJet carries it to the forest.
     public sealed partial class FireRescueGame
@@ -27,6 +28,7 @@ namespace FireRescue
         readonly EmberdeepSpellHand[] spellHands=new EmberdeepSpellHand[2];
         readonly EmberdeepManaCrystal[] spellCrystals=new EmberdeepManaCrystal[3];
         EmberdeepSpellVfx spellVfx;
+        EmberdeepFanAudio fanAudio;
         EmberdeepInteractionDemo spellLessonDemo;
         Vector3 orbTarget,boltTarget,fanTarget;
         bool orbTargetValid;
@@ -36,12 +38,18 @@ namespace FireRescue
         public EmberdeepOrbGesture OrbSpell=>orb;
         public EmberdeepSpellVfx SpellVfx=>spellVfx;
         public bool FanSpraying {get;private set;}
+        public EmberdeepFanAudio FanAudio=>fanAudio;
+        // Fan sprays started this session (first-time hint, tests).
+        public int FanSprays {get;private set;}
+        bool fanWasSpraying;
         public float SpellCharge01=>Mathf.Max(bolt.Charge01,orb.State==EmberdeepOrbGesture.Stage.Charging?orb.Charge01:0,
             desktopBolt>=0?Mathf.Clamp01(desktopBolt/EmberdeepBoltGesture.FullChargeSeconds):0,
             desktopOrb>=0?Mathf.Clamp01(desktopOrb/EmberdeepOrbGesture.FullChargeSeconds):0);
         bool OrbIdle=>orb.State==EmberdeepOrbGesture.Stage.Idle;
-        bool SpellBusy=>bolt.Charging || fan.Active || !OrbIdle;
-        bool SpellOwnsHand(int hand)=>bolt.Charging || fan.Active || (!OrbIdle && (hand==0 || orb.State==EmberdeepOrbGesture.Stage.Charging));
+        // The fan takes both hands from the moment it arms (fan.Ready: both palms posed), not only while it sprays: palm
+        // aiming, the pump hammer, piece grabs and the UI ray stand down (owner 2026-12-03).
+        bool SpellBusy=>bolt.Charging || fan.Ready || !OrbIdle;
+        bool SpellOwnsHand(int hand)=>bolt.Charging || fan.Ready || (!OrbIdle && (hand==0 || orb.State==EmberdeepOrbGesture.Stage.Charging));
 
         void BuildSpells()
         {
@@ -58,6 +66,7 @@ namespace FireRescue
                 crystal.Offset=offsets[i];crystal.SetTint(EmberdeepSpellText.Tint(id));crystal.FollowHand(handVisuals,EmberdeepWaterHand.Left);
                 crystal.gameObject.SetActive(false);spellCrystals[i]=crystal;
             }
+            fanAudio=gameObject.AddComponent<EmberdeepFanAudio>();fanAudio.Initialize();
             spellLessonDemo=new GameObject("New spell visual lesson").AddComponent<EmberdeepInteractionDemo>();
             spellLessonDemo.transform.SetParent(transform,false);spellLessonDemo.gameObject.SetActive(false);
         }
@@ -70,6 +79,14 @@ namespace FireRescue
         {
             bool left=index==0;var tool=toolHands[index];
             var hand=new EmberdeepSpellHand{Valid=tool.Usable && tool.HasGripFrame,Contact=tool.Contact,Frame=tool.GripRotation};
+            if (hands.ReadController(left,out var pad))
+            {
+                hand.CurlsValid=hand.PointValid=true; hand.Open=!pad.GripHeld && !pad.TriggerHeld;
+                hand.Index=pad.Trigger; hand.Middle=hand.Ring=hand.Little=pad.Grip;
+                hand.Wrist=pad.AimPose.position; hand.IndexBase=hand.Wrist+pad.AimPose.forward*.025f;
+                hand.IndexTip=pad.Tip; hand.TipMask=2;
+                return hand;
+            }
             if(!hands.UsesPortableGrip)
             {
                 // The system-gesture and head gates still apply; finger confidence does not.
@@ -95,7 +112,7 @@ namespace FireRescue
             bool others=free && OrbIdle && !palmMagic.Casting;
             bolt.Sample(left,right,others && !fan.Active && Run.Owns(FireEquipmentId.PulsePistol) && Run.SpellWater(FireEquipmentId.PulsePistol)>=1,dt);
             var toward=Arena?Vector3.ProjectOnPlane(Arena.TransformPoint(new Vector3(0,0,6))-(left.Contact+right.Contact)*.5f,Vector3.up):Vector3.zero;
-            fan.Sample(left,right,toward,others && !bolt.Charging && Run.Owns(FireEquipmentId.RainFan) && Run.SpellWater(FireEquipmentId.RainFan)>.01f,dt);
+            fan.Sample(left,right,toward,others && !bolt.Charging && FanHandsFree && Run.FanUnlocked && !Run.GemEmpty,dt);
             if(SpellBusy)introStarted=true;
         }
         // The orb drops along the open palm; a palm aimed off the island falls straight down instead.
@@ -103,26 +120,41 @@ namespace FireRescue
         {
             target=default;
             if(!Arena || !left.Usable)return false;
-            var ground=new Plane(Arena.up,Arena.position);
-            if(ground.Raycast(new Ray(left.Contact,left.Normal),out float distance) && distance>.03f && distance<2.5f && OnIsland(target=left.Contact+left.Normal*distance))return true;
-            target=ground.ClosestPointOnPlane(left.Contact);
-            return ground.GetDistanceToPoint(left.Contact)>.02f && OnIsland(target);
+            // The board's ground (heights, 2026-12-05): the tile tops; straight down onto the tile under the palm otherwise.
+            if(EmberdeepHexBoard.RayToGround(new Ray(left.Contact,left.Normal),Arena,Run.Board,out float distance) && distance>.03f && distance<2.5f && OnIsland(target=left.Contact+left.Normal*distance))return true;
+            var local=Arena.InverseTransformPoint(left.Contact);float under=Run.GroundAt(local.x,local.z);
+            target=Arena.TransformPoint(new Vector3(local.x,under,local.z));
+            return local.y>under && Vector3.Distance(left.Contact,target)>.02f && OnIsland(target);
         }
+        // No piece in a hand (carry, dig line), no hand on the UI, no pause / level select over the board.
+        bool FanHandsFree=>!PieceOwnsHand(0) && !PieceOwnsHand(1) && !interfaceHovered && !interfacePhysicalBlocked[0] && !interfacePhysicalBlocked[1] && !RimBlocksPlay;
         bool OnIsland(Vector3 world)
         {var local=Arena.InverseTransformPoint(world);return Mathf.Abs(local.x)<=5.5f && local.z>=.5f && local.z<=12.5f;}
 
         void TickSpells(float dt,bool overMenu,Ray pointer)
         {
-            FanSpraying=false;
+            FanSpraying=false;fanAim=false;
             if(!Run.SpellMode)return;
+            ProcessSpellDevKeys();
             bool allowed=!overMenu && !ShopOpen && Run.Phase==FirePhase.Fighting;
             // Gesture results cast the same way for tracked hands and synthetic samples.
             if(bolt.TakeFired() && allowed)FireBolt(bolt.Origin,bolt.Direction,bolt.FiredCharge);
             if(orb.TakeThrown() && allowed)ThrowOrb(orb.Center,orbTarget,orb.ThrownCharge);
             float amount=Run.TickFan(dt,fan.Active && allowed);
-            if(amount>0)SprayFan(fan.Origin,fan.Direction,amount,dt);
+            if(amount>0)SprayFan(fan.Origin,FanVelocity(fan.Direction),amount,dt);
+            if(fan.Ready && allowed){fanAim=true;fanAimFrame=Time.frameCount;fanAimOrigin=fan.Origin;fanAimVelocity=FanVelocity(fan.Direction);fanAimArm=fan.Arm01;}
             if(!Player.IsXR)DesktopSpells(dt,allowed,pointer);
+            if(FanSpraying && !fanWasSpraying)FanSprays++;
+            fanWasSpraying=FanSpraying;
             TickSpellUpkeep(dt);
+        }
+        // Dev: F7 puts the Rain Fan on every level (FireRun.FanDevOverride), editor and development builds only.
+        void ProcessSpellDevKeys()
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var keys=Keyboard.current;
+            if(keys!=null && keys.f7Key.wasPressedThisFrame){FireRun.FanDevOverride=!FireRun.FanDevOverride;Debug.Log("EMBERDEEP_FAN dev override "+(FireRun.FanDevOverride?"on":"off"));}
+#endif
         }
         void FireBolt(Vector3 origin,Vector3 direction,float charge)
         {
@@ -142,13 +174,54 @@ namespace FireRescue
             Effects.Launch(origin,velocity.normalized,charge);Feedback.Launch(charge);introStarted=true;
         }
         Vector3 FanVelocity(Vector3 direction)=>direction.normalized*(Run.SpeedFor(FireEquipmentId.RainFan)*.75f);
-        void SprayFan(Vector3 origin,Vector3 direction,float amount,float dt)
+        // Splash radius of one fan packet (forest units) and its flight range (m).
+        float FanSplashRadius=>.6f+Run.WidthFor(FireEquipmentId.RainFan);
+        float FanRange=>Run.RangeFor(FireEquipmentId.RainFan)*FireMiniature.Scale;
+        // velocity: the centre lane's launch velocity; WaterJet fans FanStreams lanes across FanSpreadDegrees around it,
+        // each launched from its own point in the air (FanFront across, FanAhead ahead: WaterJet.Lane).
+        void SprayFan(Vector3 origin,Vector3 velocity,float amount,float dt)
         {
-            var id=FireEquipmentId.RainFan;
-            jet.Emit(dt,origin,FanVelocity(direction),amount,Run.RangeFor(id)*FireMiniature.Scale,Arena,waterTargets,OnWaterImpact,
-                .6f+Run.WidthFor(id),1,FireRun.FanSpreadDegrees,FireDelivery.Fan,true);
+            jet.Emit(dt,origin,velocity,amount,FanRange,Arena,waterTargets,OnWaterImpact,FanSplashRadius,EmberdeepBoardTuning.FullSoak,
+                FireRun.FanSpreadDegrees,FireDelivery.Fan,true,FireRun.FanFront,FireRun.FanAhead,FireRun.FanStreams);
             FanSpraying=true;introStarted=true;
         }
+        // Every fan packet ends here (FireRescueGame.OnWaterImpact routes Delivery Fan first): the fan's own water rule. Fan
+        // packets fly through trees and sheep (WaterJet.PassesThrough): each crossing comes as a Passing impact on that one
+        // target, then the packet's splash on the board.
+        void OnFanImpact(WaterJet.Impact hit)
+        {
+            if(!Arena)return;
+            if(hit.Passing)
+            {
+                int sheep=hit.Tree-Run.SheepTarget(0);
+                bool burning=hit.Tree>=0 && hit.Tree<Run.Trees.Length && Run.Trees[hit.Tree].State==TreeState.Burning
+                    || sheep>=0 && sheep<Run.Animals.Length && FireRun.CanDouseSheep(Run.Animals[sheep]);
+                Run.ApplyFanCrossing(hit.Tree,hit.Amount);
+                if(burning){Run.Learn(EmberdeepInteractionDemo.Action.Fan);Feedback.Impact(true);}
+                return;
+            }
+            var local=Arena.InverseTransformPoint(hit.Point);
+            bool hot=Run.FanReachesFire(local,hit.Radius);
+            if(hit.Tree>=Run.Trees.Length && hit.Tree<Run.Trees.Length+Run.Props.Length)Run.ApplyPropWater(hit.Tree-Run.Trees.Length,hit.Amount);
+            Run.ApplyFanWater(local,hit.Amount,hit.Radius,hit.Watered);
+            if(hot)Run.Learn(EmberdeepInteractionDemo.Action.Fan);
+            Effects.Impact(hit,hot);Feedback.Impact(hot);
+        }
+        // The lanes' landing points for the aim footprint (WaterJet.Lane, as Emit launches them). Returns how many land.
+        readonly Vector3[] fanLanding=new Vector3[FireRun.FanStreams];
+        int PredictFanLanes(Vector3 origin,Vector3 velocity)
+        {
+            int n=0;
+            for(int lane=0;lane<FireRun.FanStreams;lane++)
+            {
+                WaterJet.Lane(lane,FireRun.FanStreams,origin,velocity,FireRun.FanSpreadDegrees,FireRun.FanFront,FireRun.FanAhead,out var start,out var v);
+                // Goddess flight: through trees and sheep to the board (WaterJet.Predict with the bodies), as the packets fly.
+                if(WaterJet.Predict(start,v,FanRange,Arena,waterTargets,out var hit,jet.Bodies,null,Run.Board))fanLanding[n++]=hit.Point;
+            }
+            return n;
+        }
+        // This frame's fan aim (TickSpells: the armed gesture, or desktop key 3), drawn by RenderSpells the same frame.
+        bool fanAim;int fanAimFrame=-1;Vector3 fanAimOrigin,fanAimVelocity;float fanAimArm;
         // Desktop preview: hold 2 to charge a bolt, hold 3 to fan, hold 4 to grow an orb.
         void DesktopSpells(float dt,bool allowed,Ray pointer)
         {
@@ -161,10 +234,13 @@ namespace FireRescue
                 if(keys.digit2Key.isPressed)desktopBolt=Mathf.Max(0,desktopBolt)+dt;
                 else if(desktopBolt>=0){FireBolt(origin,(target-origin).normalized,Mathf.Clamp01(desktopBolt/EmberdeepBoltGesture.FullChargeSeconds));desktopBolt=-1;}
             }
-            if(Run.Owns(FireEquipmentId.RainFan) && keys.digit3Key.isPressed)
+            if(Run.FanUnlocked && keys.digit3Key.isPressed && !MagicSpraying)
             {
+                // Goddess water aims at the board under the mouse (WaterJet.MouseGround), never at a tree's sphere.
+                var fanOrigin=WaterJet.AimFanFrom(origin,WaterJet.MouseGround(pointer,Arena,Run.Board),FanVelocity(Vector3.forward).magnitude,FireRun.FanAhead,out var velocity);
+                fanAim=true;fanAimFrame=Time.frameCount;fanAimOrigin=fanOrigin;fanAimVelocity=velocity;fanAimArm=1;
                 float amount=Run.TickFan(dt,true);
-                if(amount>0)SprayFan(origin,WaterJet.AimVelocity(origin,target,FanVelocity(Vector3.forward).magnitude),amount,dt);
+                if(amount>0)SprayFan(fanOrigin,velocity,amount,dt);
             }
             if(Run.Owns(FireEquipmentId.PressureCannon))
             {
@@ -179,8 +255,8 @@ namespace FireRescue
         }
         void ResetSpells()
         {
-            bolt.Reset();fan.Reset();orb.Reset();FanSpraying=false;desktopBolt=desktopOrb=-1;
-            if(spellVfx)spellVfx.Hide();
+            bolt.Reset();fan.Reset();orb.Reset();FanSpraying=fanWasSpraying=fanAim=false;desktopBolt=desktopOrb=-1;
+            if(spellVfx)spellVfx.Hide();if(fanAudio)fanAudio.Silence();
         }
         void RenderSpells()
         {
@@ -207,15 +283,15 @@ namespace FireRescue
             var boltColor=Run.SpellWater(FireEquipmentId.PulsePistol)>=1?new Color(.35f,.8f,1):new Color(.4f,.45f,.5f);
             spellVfx.ShowBead(aiming && bolt.Charging,bolt.Origin+bolt.Direction*.014f,bolt.Charge01);
             spellVfx.ShowBeam(aiming,bolt.Origin,boltTarget,boltColor);
+            int lanes=live && OrbIdle && fanAim && fanAimFrame==Time.frameCount?PredictFanLanes(fanAimOrigin,fanAimVelocity):0;
+            if(lanes>0)fanTarget=fanLanding[lanes/2];
+            // Fan footprint: the strip the five lanes' splashes cover (each FanSplashRadius round its landing point); it grows
+            // from a dot while the fan arms, and turns bright green once it sprays.
+            spellVfx.ShowStrip(lanes>0,fanLanding,lanes,Arena.up,Mathf.Lerp(.005f,FanSplashRadius*FireMiniature.Scale,fanAimArm),
+                FanSpraying || fan.Active?new Color(.3f,1,.55f):new Color(.6f,.8f,.7f));
+            if(fanAudio)fanAudio.Tick(live && FanSpraying,dt);
             if(orbOn && orb.State==EmberdeepOrbGesture.Stage.Held && orb.Flipped && orbTargetValid)
                 spellVfx.ShowCircle(true,orbTarget,Arena.up,(1.2f+2*orb.Charge01)*FireMiniature.Scale,new Color(1,.7f,.3f));
-            else if(live && OrbIdle && fan.Ready && WaterJet.Predict(fan.Origin,FanVelocity(fan.Direction),
-                Run.RangeFor(FireEquipmentId.RainFan)*FireMiniature.Scale,Arena,waterTargets,out var fanHit))
-            {
-                fanTarget=fanHit.Point;
-                float reach=Vector3.Distance(fan.Origin,fanTarget)*Mathf.Tan(FireRun.FanSpreadDegrees*Mathf.Deg2Rad);
-                spellVfx.ShowCircle(true,fanTarget,Arena.up,Mathf.Lerp(.03f,reach+.05f,fan.Arm01),fan.Active?new Color(.3f,1,.55f):new Color(.6f,.8f,.7f));
-            }
             else if(aiming)
                 spellVfx.ShowCircle(true,boltTarget,Arena.up,(.5f+.6f*bolt.Charge01+Run.WidthFor(FireEquipmentId.PulsePistol))*FireMiniature.Scale,boltColor);
             else spellVfx.ShowCircle(false,default,default,0,default);
@@ -244,7 +320,7 @@ namespace FireRescue
         {
             celebrationUntil=Time.unscaledTime+seconds;
             var crowns=new Vector3[Run.Trees.Length];int count=0;
-            for(int i=0;i<Run.Trees.Length;i++)if(Run.Trees[i].State!=TreeState.Burnt)crowns[count++]=Arena.TransformPoint(Run.Trees[i].Position+Vector3.up*.9f);
+            for(int i=0;i<Run.Trees.Length;i++)if(Run.Trees[i].State!=TreeState.Burnt)crowns[count++]=Arena.TransformPoint(Run.Trees[i].Position+Vector3.up*(1.6f*Run.Trees[i].Height-FireRun.TrunkColumn)); // in its own crown (item 4)
             if(count==0)crowns[count++]=Arena.TransformPoint(new Vector3(0,1.6f,6));
             System.Array.Resize(ref crowns,count);
             Effects.Celebrate(crowns,Arena.up,seconds);
@@ -265,6 +341,7 @@ namespace FireRescue
                 root.localRotation=Quaternion.Euler(Mathf.Sin(phase*.5f)*5*strength,0,Mathf.Cos(phase*.5f)*5*strength);
             }
         }
+        const string DesktopFanHint="Mouse: aim / hold SPACE: spray / hold 3: rain fan / R: hammer the pump";
         void RefreshSpellText()
         {
             if(!Run.SpellMode)return;
@@ -288,7 +365,7 @@ namespace FireRescue
             else if(bolt.Aiming && Run.Owns(FireEquipmentId.PulsePistol))hint="WATER BOLT - make a right fist to charge, open it to fire";
             else if(palmMagic.Aiming || Run.IsPalmLesson)hint=null;
             else if(Run.GemEmpty)hint=GemEmptyHint;
-            else if(!Player.IsXR)hint=Run.SpellsCut?DesktopGemHint:"SPACE: palm water | 2: bolt | 3: fan | 4: orb | R: hammer the pump";
+            else if(!Player.IsXR)hint=Run.SpellsCut?(Run.FanUnlocked?DesktopFanHint:DesktopGemHint):"SPACE: palm water | 2: bolt | 3: fan | 4: orb | R: hammer the pump";
             else hint=Run.SpellLesson==1?"WATER BOLT - make a right fist to charge, open it to fire":Run.SpellLesson==2?"RAIN FAN - hold both palms forward":
                 Run.SpellLesson==3?"WATER ORB - left palm up, right fingers under it":PalmHint;
             if(hint!=null)help.text=hint;

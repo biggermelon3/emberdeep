@@ -74,8 +74,18 @@ namespace FireRescue.Tests
                 Assert.Greater(grass.StateOf(patch).x,0,"burning grass tints");
                 Assert.AreEqual(1,EmberdeepBoardTuning.WetLook(run.Trees[wet].Wetness),.001f);
                 var block=new MaterialPropertyBlock();
-                arena.Find("Incident forest/Tree "+wet).GetComponentInChildren<Renderer>().GetPropertyBlock(block);
-                Assert.AreEqual(1,block.GetFloat("_Wetness"),.001f,"the tree tint shows the soak");
+                // Item 4 (2026-12-06): the crown carries its state per material slot, with its look's pigment
+                // (EmberdeepTreeLook.TintCrown, no renderer-wide block); the trunk renderer-wide.
+                var wetTree=arena.Find("Incident forest/Tree "+wet);var crown=EmberdeepTreeLook.Crown(wetTree);Assert.NotNull(crown,"the kit tree's crown");
+                for(int m=0;m<crown.sharedMaterials.Length;m++)
+                {crown.GetPropertyBlock(block,m);Assert.AreEqual(1,block.GetFloat("_Wetness"),.001f,"the crown's tint shows the soak (slot "+m+")");}
+                int trunks=0;
+                foreach(var r in wetTree.GetComponentsInChildren<Renderer>())
+                {
+                    if(r==crown)continue;trunks++;
+                    r.GetPropertyBlock(block);Assert.AreEqual(1,block.GetFloat("_Wetness"),.001f,"the trunk's tint shows the soak");
+                }
+                Assert.Greater(trunks,0,"the tree has its trunk");
                 Assert.Greater(game.Effects.LastWind.magnitude,.5f,"smoke leans with the wind");
                 Capture(camera,arena,run,run.Trees.Length+shown,"2-BurningGrass");
                 InputSystem.QueueStateEvent(mouse,new MouseState{position=new Vector2(4,Screen.height-4)});

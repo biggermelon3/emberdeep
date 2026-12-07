@@ -89,9 +89,12 @@ namespace PhysicalAssembly
             if(SpawnOnStart)
             {
                 SpawnKit();
-                if(DesignModeSession.Enabled && !IsChallenge) TryLoadDesignPreset();
+                if(Downhill && Downhill.FactoryLevel && !Downhill.Settings.Campaign) {
+                    if(!Downhill.FactoryLevel.TestCar || !Downhill.TryLoadFactoryCar(Downhill.FactoryLevel.TestCar)) Downhill.TryLoadDesignPreset();
+                } else if(DesignModeSession.Enabled && !IsChallenge) TryLoadDesignPreset();
             }
-            if(!DesignModeSession.Enabled && PlayAreaPose.IsSet) ApplyPlayArea(PlayAreaPose.Pose);
+            if(!DesignModeSession.Enabled && PlayAreaPose.IsSet) ApplyPlayAreaAnchor(PlayAreaPose.Pose);
+            SandboxFirstEntryIntro.TryBegin(this);
             Debug.Log($"METAHACKTHONE_READY parts={World.Parts.Count} mode={Session.Mode}");
         }
         public static void ConfigureNavigationButtons(Transform arena)
@@ -136,6 +139,15 @@ namespace PhysicalAssembly
             }
             return Layout;
         }
+        // Raised after a level swaps in its own menu and buttons, so input adapters can register the new ones.
+        public event System.Action PresentationRebound;
+        public void RebindLevelPresentation()
+        {
+            Menu=Layout.Menu; buildStand=Layout.BuildStand;
+            modeLabel=Layout.ModeLabel; statusLabel=Layout.StatusLabel; commandLabel=Layout.CommandLabel; scoreLabel=Layout.ScoreLabel;
+            foreach(var button in InteractionButtons) BindButton(button);
+            PresentationRebound?.Invoke();
+        }
         void BindButton(WorkshopButton button)
         {
             if(DesignModeSession.Enabled && (button.Command=="Save construction" || button.Command=="Load construction"))
@@ -145,8 +157,8 @@ namespace PhysicalAssembly
                 switch(button.Command)
                 {
                     case "Downhill Start Return": Downhill.TrySwitchMode(); break;
-                    case "Sandbox Retry": if(Downhill.TryRetry()) Downhill.PalmMenu?.Close(); break;
-                    case "Sandbox Back": if(Downhill.TryReturn()) Downhill.PalmMenu?.Close(); break;
+                    case "Sandbox Retry": Downhill.TryRetry(); break;
+                    case "Sandbox Back": Downhill.TryReturn(); break;
                     case "Sandbox Exit": Downhill.Exit(); break;
                     case "Sandbox Quit": Downhill.Exit(); break;
                     case "Sandbox Rotate Left": Downhill.DragBuilder?.RotateSelected(-1); break;
@@ -387,7 +399,8 @@ namespace PhysicalAssembly
         {
             if(!World.EditingEnabled || !RepositionRequested || World.IsBusy || World.HasHolds) return;
             if(IsChallenge) Challenge.CancelAim();
-            point.y=FloorHeight;
+            // A level aligned to its Player Start keeps its height; only the horizontal spot is being moved.
+            point.y=areaAnchorSet?Arena.position.y:FloorHeight;
             var forward=Vector3.ProjectOnPlane(rotation*Vector3.forward,Vector3.up);
             rotation=Quaternion.LookRotation(forward.sqrMagnitude>.01f?forward:Vector3.forward);
             var previous=Arena.position; var delta=rotation*Quaternion.Inverse(Arena.rotation);
@@ -408,12 +421,22 @@ namespace PhysicalAssembly
         public void PositionAroundPlayer(Transform head,float floorHeight=0)
         {
             if(calibrated) return;
-            if(PlayAreaPose.IsSet) { ApplyPlayArea(PlayAreaPose.Pose); return; }
-            var forward=Vector3.ProjectOnPlane(head.forward,Vector3.up).normalized;
+            if(head.position.y-floorHeight>.4f) eyeAboveFloor=head.position.y-floorHeight;
+            if(PlayAreaPose.IsSet) { ApplyPlayAreaAnchor(PlayAreaPose.Pose); return; }
+            var reference=SessionViewPose.IsSet?SessionViewPose.Pose:new Pose(head.position,head.rotation);
+            if(SessionViewPose.IsSet)eyeAboveFloor=reference.position.y-floorHeight;
+            var forward=Vector3.ProjectOnPlane(reference.rotation*Vector3.forward,Vector3.up).normalized;
             if(forward.sqrMagnitude<.5f) forward=Vector3.forward;
+            if(Downhill && Downhill.ActiveLayout) {
+                // The level is placed so its Player Start lands exactly on the headset camera.
+                var eye=new Pose(reference.position,Quaternion.LookRotation(forward));
+                // Busy right now (a part is held or loading): keep the anchor and align as soon as possible.
+                if(!AlignBuildingArea(eye,true)) { areaAnchor=eye; areaAnchorSet=true; areaAnchorIsPlayer=true; areaRealignPending=true; return; }
+                Session.Notify(DownhillSettings.DesignerBuilder?DownhillController.DesignerInstructions:DownhillController.BuildInstructions); return;
+            }
             if(!Layout.Authored && !IsChallenge && !Downhill) Menu.localPosition=new Vector3(0,Mathf.Clamp(head.position.y-floorHeight-1.3f,0,.35f),2.36f);
             trackedFloorHeight=floorHeight;
-            var origin=new Vector3(head.position.x,floorHeight,head.position.z)+((IsChallenge || Downhill)?forward*(Downhill?DownhillSettings.PlayerDistance:.85f):Vector3.zero);
+            var origin=new Vector3(reference.position.x,floorHeight,reference.position.z)+((IsChallenge || Downhill)?forward*(Downhill?DownhillSettings.PlayerDistance:.85f):Vector3.zero);
             RepositionRequested=true; PlaceArena(origin,Quaternion.LookRotation(forward));
             calibrated=!RepositionRequested;
             if(Downhill) { Session.Notify(DownhillSettings.DesignerBuilder?DownhillController.DesignerInstructions:DownhillController.BuildInstructions); return; }
@@ -437,8 +460,42 @@ namespace PhysicalAssembly
             Physics.SyncTransforms(); ClearPreview();
             if(Challenge) Challenge.ArenaMoved();
         }
+        // Room placement follows the active level's Building Area, wherever the designer moved it.
+        // The anchor is either the headset camera (head calibration: the Player Start lands on it)
+        // or a floor point picked in the main menu (the Building Area goes there horizontally, and
+        // the Player Start is placed at the player's eye height above that floor).
+        Pose areaAnchor; bool areaAnchorSet, areaAnchorIsPlayer, areaRealignPending;
+        // True once the level has been placed around the player or their chosen spot.
+        public bool AreaAligned => areaAnchorSet && !areaRealignPending;
+        float eyeAboveFloor=1.6f;
+        public bool AlignBuildingArea(Pose anchor,bool anchorIsPlayer)
+        {
+            if(World.HasHolds || World.IsBusy) return false;
+            var layout=Downhill?Downhill.ActiveLayout:null;
+            var target=anchor;
+            if(layout && layout.BuildingRoot) {
+                var start=anchorIsPlayer?layout.PlayerStartPose(DownhillSettings.PlayerDistance):new Pose(layout.BuildingRoot.position,SandboxLevelLayout.Yaw(layout.BuildingRoot.rotation));
+                var localRotation=Quaternion.Inverse(Arena.rotation)*start.rotation;
+                var localOffset=Quaternion.Inverse(Arena.rotation)*(start.position-Arena.position);
+                // The Player Start is the camera position: its height lands at the player's eyes.
+                localOffset.y=layout.PlayerStartPose(DownhillSettings.PlayerDistance).position.y-Arena.position.y;
+                var rotation=anchor.rotation*Quaternion.Inverse(localRotation);
+                var eye=anchor.position+(anchorIsPlayer?Vector3.zero:Vector3.up*eyeAboveFloor);
+                target=new Pose(new Vector3(anchor.position.x,eye.y,anchor.position.z)-rotation*localOffset,rotation);
+            } else if(anchorIsPlayer) target.position+=anchor.rotation*Vector3.forward*(Downhill?DownhillSettings.PlayerDistance:0)-Vector3.up*eyeAboveFloor;
+            ApplyPlayArea(target);
+            // The Arena origin can sit anywhere; the tracked floor stays the real floor under the player.
+            trackedFloorHeight=anchorIsPlayer?anchor.position.y-eyeAboveFloor:anchor.position.y;
+            areaAnchor=anchor; areaAnchorSet=true; areaAnchorIsPlayer=anchorIsPlayer; areaRealignPending=false;
+            Debug.Log($"METAHACKTHONE_BUILDING_AREA_ALIGNED player={anchorIsPlayer} anchor={anchor.position:F4} yaw={anchor.rotation.eulerAngles.y:F2} arena={target.position:F4}");
+            return true;
+        }
+        public void ApplyPlayAreaAnchor(Pose picked) { if(!AlignBuildingArea(picked,false)) { areaAnchor=picked; areaAnchorSet=true; areaAnchorIsPlayer=false; areaRealignPending=true; } }
+        // Call after the active level changes so the new Building Area arrives where the old one was.
+        public void RealignBuildingArea() { if(areaAnchorSet && !AlignBuildingArea(areaAnchor,areaAnchorIsPlayer)) areaRealignPending=true; }
         void LateUpdate()
         {
+            if(areaRealignPending) RealignBuildingArea();
             UpdatePreview();
             // Parts never own this transform. Only explicit placement updates the
             // stored horizontal pose; height and tilt remain locked to calibration.
@@ -447,7 +504,8 @@ namespace PhysicalAssembly
         }
         void Update()
         {
-            if(Downhill) { statusLabel.text=Wrap(Session.Status,38); return; }
+            // Sandbox levels show no status or instruction text; Session.Status is still tracked.
+            if(Downhill) { if(statusLabel && statusLabel.text.Length>0) statusLabel.text=""; return; }
             if(IsChallenge)
             {
                 modeLabel.text=(Challenge.IsBuilding?"BUILD":Challenge.State==ChallengeState.LaunchReady?"LAUNCH":Challenge.Won?"SAVED!":"FLIGHT")+$"\n{Challenge.RemainingBuildCycles}/10 left";
@@ -481,6 +539,8 @@ namespace PhysicalAssembly
             if(candidate.IsValid) { preview.SetPosition(0,candidate.sourcePoint); preview.SetPosition(1,candidate.targetPoint); }
             feedback.Show(Session.Selected,candidate.IsValid?candidate.target.Part:null);
         }
+        public void PulseRejectedPreview(AssemblyPart part,float duration) { if(ghost) ghost.PulseReject(part,duration); }
+        public void ClearRejectedPreview() { if(ghost) ghost.ClearPulse(); }
         void ClearPreview()
         {
             candidate=default; nextPreview=0;

@@ -15,13 +15,13 @@ namespace CloudGarden.Tests
     {
         [UnitySetUp] public IEnumerator Setup()
         {
-            PlayAreaPose.Reset();
+            PlayAreaPose.Reset();SessionViewPose.Reset();
             yield return SceneManager.LoadSceneAsync("MainMenu");
             yield return null; yield return null; yield return new WaitForSeconds(.3f);
         }
         [UnityTearDown] public IEnumerator Cleanup()
         {
-            PlayAreaPose.Reset();
+            PlayAreaPose.Reset();SessionViewPose.Reset();
             yield return SceneManager.LoadSceneAsync("MainMenu"); yield return null;
         }
         static IEnumerator Wait(GardenNavigation nav)
@@ -35,11 +35,29 @@ namespace CloudGarden.Tests
             Assert.AreEqual(1,Object.FindObjectsByType<MetaPlayerRig>(FindObjectsInactive.Include,FindObjectsSortMode.None).Length);
             Assert.AreEqual(1,Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(l=>l.isActiveAndEnabled));
         }
+        [UnityTest] public IEnumerator TurningLeftAndReloadingMenuDoesNotRotateSession()
+        {
+            var original=SessionViewPose.Pose;var nav=GardenNavigation.Current;
+            var panel=new Pose(nav.Menu.Panel.position,nav.Menu.Panel.rotation);
+            for(int i=0;i<3;i++) {
+                nav.Player.ViewCamera.transform.Rotate(0,-50,0);nav.Menu.Show();
+                Assert.Less(Vector3.Distance(panel.position,nav.Menu.Panel.position),.0001f);
+                Assert.Less(Quaternion.Angle(panel.rotation,nav.Menu.Panel.rotation),.001f);
+                yield return SceneManager.LoadSceneAsync("MainMenu");yield return null;yield return null;nav=GardenNavigation.Current;
+                Assert.Less(Vector3.Distance(panel.position,nav.Menu.Panel.position),.0001f);
+                Assert.Less(Quaternion.Angle(original.rotation,SessionViewPose.Pose.rotation),.001f);
+            }
+            DesignModeSession.SetEnabled(true);DesignModeSession.SelectLevel(DesignLevelCatalog.Levels[0]);
+            yield return SceneManager.LoadSceneAsync("DownhillSandbox");yield return null;yield return null;
+            var workshop=Object.FindFirstObjectByType<WorkshopBootstrap>();var head=new GameObject("Turned head");
+            try{head.transform.SetPositionAndRotation(original.position,original.rotation*Quaternion.Euler(0,-80,0));workshop.PositionAroundPlayer(head.transform,original.position.y-1.6f);var pose=workshop.Downhill.ActiveLayout.PlayerStartPose(workshop.DownhillSettings.PlayerDistance);Assert.Less(Quaternion.Angle(original.rotation,pose.rotation),.01f);Assert.Less(Vector3.Distance(original.position,pose.position),.01f);}
+            finally{Object.Destroy(head);DesignModeSession.SetEnabled(false);}
+        }
         [UnityTest] public IEnumerator ColdStartupContainsWorkbenchAndOtherModes()
         {
             var nav=GardenNavigation.Current; Assert.IsTrue(nav.InMainMenu); Assert.IsTrue(nav.Menu.Visible);
             var buttons=nav.Menu.Panel.GetComponentsInChildren<WorkshopButton>();
-            CollectionAssert.AreEquivalent(new[]{"Narrow Gap","WORKBENCH BUILD","Shadow","Car Workshop","Cloud Garden","Place / Move Play Area"},buttons.Select(b=>b.Command));
+            CollectionAssert.AreEquivalent(new[]{"Narrow Gap","WORKBENCH BUILD","HANDFLEET","Shadow","Car Workshop","Cloud Garden","Place / Move Play Area"},buttons.Select(b=>b.Command));
             Assert.IsNull(Object.FindFirstObjectByType<WorkshopBootstrap>());
             Assert.IsEmpty(Object.FindObjectsByType<AssemblyPart>(FindObjectsInactive.Include,FindObjectsSortMode.None));
             Assert.AreEqual(1,SceneManager.sceneCount); OnePlayer(); yield return null;
@@ -49,7 +67,7 @@ namespace CloudGarden.Tests
         [UnityTest] public IEnumerator EveryModeRoundTripsAndRepeatedSelectDoesNotDuplicateScenes()
         {
             var nav=GardenNavigation.Current; var player=nav.Player;
-            foreach(var mode in new[]{GameMode.NarrowGap,GameMode.Sandbox,GameMode.Shadow,GameMode.CarWorkshop,GameMode.CloudGarden})
+            foreach(var mode in new[]{GameMode.NarrowGap,GameMode.Sandbox,GameMode.Shadow,GameMode.CarWorkshop,GameMode.CloudGarden,GameMode.HandFleet})
             {
                 nav.EnterMode(mode); nav.EnterMode(mode); yield return Wait(nav);
                 Assert.AreEqual(GardenNavigation.SceneFor(mode),SceneManager.GetActiveScene().name);
@@ -64,17 +82,21 @@ namespace CloudGarden.Tests
             var nav=GardenNavigation.Current;
             var buttons=nav.Menu.Panel.GetComponentsInChildren<MetaMenuButton>();
             var bench=buttons.Single(b=>b.name=="WORKBENCH BUILD");
-            Assert.AreEqual(0,bench.transform.localPosition.x,.0001f);
+            Assert.AreEqual(-.305f,bench.transform.localPosition.x,.0001f);
             var rig=nav.Player.XRRig; var pose=new Pose(rig.position,rig.rotation);
             bench.Ray.PublishPointerEvent(new PointerEvent(500,PointerEventType.Select,default)); yield return Wait(nav);
             var level=nav.DownhillWorkshop.Downhill;
             Assert.IsTrue(level.Presentation.WorkbenchVisuals.gameObject.activeInHierarchy);
             DesignModeSession.SetEnabled(true); Assert.IsTrue(level.TryLoadDesignerExample()); DesignModeSession.SetEnabled(false);
             var ids=level.Kit.Select(p=>p.InstanceId).ToArray();
+            var partIds=nav.DownhillWorkshop.World.Parts.Keys.OrderBy(id=>id).ToArray();
+            var connectionIds=nav.DownhillWorkshop.World.Connections.Select(c=>c.id).OrderBy(id=>id).ToArray();
+            Assert.IsNotEmpty(partIds); Assert.IsNotEmpty(connectionIds);
             nav.ReturnToMainMenu(); yield return Wait(nav); yield return new WaitForSecondsRealtime(.35f);
             bench.Poke.PublishPointerEvent(new PointerEvent(501,PointerEventType.Select,default)); yield return Wait(nav);
             Assert.IsTrue(level.Presentation.WorkbenchVisuals.gameObject.activeInHierarchy);
-            Assert.AreEqual(9,nav.DownhillWorkshop.World.Parts.Count); Assert.AreEqual(6,nav.DownhillWorkshop.World.Connections.Count);
+            CollectionAssert.AreEqual(partIds,nav.DownhillWorkshop.World.Parts.Keys.OrderBy(id=>id));
+            CollectionAssert.AreEqual(connectionIds,nav.DownhillWorkshop.World.Connections.Select(c=>c.id).OrderBy(id=>id));
             CollectionAssert.AreEqual(ids,level.Kit.Select(p=>p.InstanceId));
             Assert.That(level.TransferScale,Is.EqualTo(level.TestScale/level.Core.GeometryScale).Within(.0001f));
             Assert.AreEqual(pose.position,rig.position); Assert.AreEqual(pose.rotation,rig.rotation); OnePlayer();

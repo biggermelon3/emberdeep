@@ -22,7 +22,9 @@ namespace PhysicalAssembly {
    }
    foreach(var pair in entries){var e=pair.Value;bool active=pair.Key && held.Contains(pair.Key);if(e.held&&!active)e.release=Time.unscaledTime;e.held=active;
     float t=active?0:Time.unscaledTime-e.release;var c=Color.Lerp(new Color(1,.4f,0),Color.green,Mathf.Clamp01(t/.12f));c.a=active?1:1-Mathf.Clamp01((t-.12f)/.25f);
-    properties.SetColor("_Color",c);properties.SetFloat("_Width",.002f);
+    float pulse=Workshop.Downhill.Vfx?Workshop.Downhill.Vfx.GrabPulse(pair.Key):0;
+    c=Color.Lerp(c,new Color(1,.95f,.55f,c.a),pulse);
+    properties.SetColor("_Color",c);properties.SetFloat("_Width",.002f*(1+.3f*pulse));
     foreach(var visual in e.renderers)if(visual){visual.enabled=active || e.release>=0&&t<.37f;visual.SetPropertyBlock(properties);}
    }
   }

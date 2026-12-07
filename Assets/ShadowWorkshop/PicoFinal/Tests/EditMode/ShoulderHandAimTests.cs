@@ -37,5 +37,21 @@ namespace ShapeOfMemory.Tests
             }
             finally{Object.DestroyImmediate(head.gameObject);}
         }
+        // The shoulders stay square to the body while the head glances aside (the same hand, the same ray), are pulled
+        // round by a turn past BodyLag, and drift after a turn that stays.
+        [Test] public void AGlanceAsideLeavesTheShouldersAndTheRayWhereTheyWere()
+        {
+            const float dt=1/72f;var head=new Vector3(0,1.6f,0);var hand=new Vector3(.3f,1.2f,.4f);
+            var body=ShoulderHandAim.Body(Vector3.zero,Vector3.forward,dt);var ahead=ShoulderHandAim.Pointing(head,body,false,hand);
+            var glance=Quaternion.AngleAxis(45,Vector3.up)*Vector3.forward;
+            for(int i=0;i<36;i++)body=ShoulderHandAim.Body(body,glance,dt);
+            Assert.Less(Vector3.Angle(body,Vector3.forward),45*(1-Mathf.Exp(-1.5f/ShoulderHandAim.BodyDrift))+1,"half a second's glance turns the body only a little");
+            Assert.Less(Vector3.Angle(ahead,ShoulderHandAim.Pointing(head,body,false,hand)),2.5f,"so the ray stays put");
+            Assert.Greater(Vector3.Angle(ahead,ShoulderHandAim.Pointing(head,glance,false,hand)),5,"(a shoulder that turned with the head would swing it)");
+            body=ShoulderHandAim.Body(Vector3.forward,Quaternion.AngleAxis(-120,Vector3.up)*Vector3.forward,dt);
+            Assert.AreEqual(120-ShoulderHandAim.BodyLag,Vector3.Angle(body,Vector3.forward),1,"a big turn pulls the body to within BodyLag");
+            for(int i=0;i<72*ShoulderHandAim.BodyDrift*1.5f;i++)body=ShoulderHandAim.Body(body,glance,dt);
+            Assert.Less(Vector3.Angle(body,glance),3,"a turn that stays brings the shoulders round");
+        }
     }
 }

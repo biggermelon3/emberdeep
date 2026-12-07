@@ -48,6 +48,26 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: -953454701543845663, guid: 2f4d082f8720ae44c9727ca3e3ecac3c, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 85f7b50c83466aa43886d47a8882aa63, type: 2}
+    - target: {fileID: -953454701543845663, guid: 2f4d082f8720ae44c9727ca3e3ecac3c, type: 3}
+      propertyPath: 'm_Materials.Array.data[1]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 191d1f862e1e45148b35f3f5b442c8cf, type: 2}
+    - target: {fileID: -953454701543845663, guid: 2f4d082f8720ae44c9727ca3e3ecac3c, type: 3}
+      propertyPath: 'm_Materials.Array.data[2]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 77546956149ff854dafbc547ead2654d, type: 2}
+    - target: {fileID: -953454701543845663, guid: 2f4d082f8720ae44c9727ca3e3ecac3c, type: 3}
+      propertyPath: 'm_Materials.Array.data[3]'
+      value: 
+      objectReference: {fileID: 2100000, guid: cde5714eecd12ff48a210525dfdc6da1, type: 2}
+    - target: {fileID: -953454701543845663, guid: 2f4d082f8720ae44c9727ca3e3ecac3c, type: 3}
+      propertyPath: 'm_Materials.Array.data[4]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 1ba7e573189a6a441898d9de3604ee02, type: 2}
     - target: {fileID: 919132149155446097, guid: 2f4d082f8720ae44c9727ca3e3ecac3c, type: 3}
       propertyPath: m_Name
       value: EDV2_SignMoss

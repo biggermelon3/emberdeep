@@ -70,12 +70,13 @@ namespace FireRescue.Tests
                 Assert.AreSame(run,game.Run);Assert.AreEqual(2,run.Stage);Assert.AreEqual(coins,run.Coins);Assert.AreEqual(FireEquipmentId.Extinguisher,run.Equipped);
                 // Scene transitions preserve partial water exactly; waiting cannot refill it.
                 Assert.AreEqual(water,run.MagicWater);Assert.LessOrEqual(run.Trees[0].Fuel,fuel);Assert.Greater(run.Trees[0].Fuel,fuel-2);
-                for(int stage=2;stage<6;stage++) // stage cut (T): 6 stages, one palm lesson
+                int last=EmberdeepLevels.Count-1; // stage cut (T): one palm lesson; 10 levels since 2026-12-03 (LEVELS)
+                for(int stage=2;stage<=last;stage++)
                 {
                     Assert.AreEqual(stage,run.Stage);Assert.AreEqual(EmberdeepLevels.For(stage).Trees.Length,run.Trees.Length); // the authored level (EmberdeepLevels, LV)
-                    if(stage==5){game.enabled=true;game.SendMessage("OnApplicationFocus",true);yield return new WaitForSeconds(.3f);Capture(game.Player.ViewCamera,"Logs/Emberdeep-Forest.png");game.enabled=false;}
-                    Clear(run);game.Refresh();Assert.AreEqual(stage==5?FirePhase.Won:FirePhase.Cleared,run.Phase);
-                    if(stage<5){game.StartNext();yield return null;}
+                    if(stage==last){game.enabled=true;game.SendMessage("OnApplicationFocus",true);yield return new WaitForSeconds(.3f);Capture(game.Player.ViewCamera,"Logs/Emberdeep-Forest.png");game.enabled=false;}
+                    Clear(run);game.Refresh();Assert.AreEqual(stage==last?FirePhase.Won:FirePhase.Cleared,run.Phase);
+                    if(stage<last){game.StartNext();yield return null;}
                 }
                 game.ReturnToMenu();yield return WaitScene(EmberdeepSession.CampScene);OnePlayer();
                 camp=Object.FindFirstObjectByType<EmberdeepCamp>();

@@ -12,6 +12,7 @@ namespace PhysicalAssembly
         public static readonly List<Draw> Draws=new();
         readonly Dictionary<Mesh,Mesh> meshes=new();
         readonly Dictionary<Renderer,MeshRenderer> proxies=new();
+        readonly Dictionary<AssemblyPart,MaterialPropertyBlock> partProperties=new();
         MaterialPropertyBlock properties;
         void Awake() { properties=new MaterialPropertyBlock(); }
         void LateUpdate()
@@ -21,6 +22,9 @@ namespace PhysicalAssembly
             properties.SetColor("_Color",Color); properties.SetFloat("_Width",Width);
             foreach(var part in Level.Kit) {
                 if(!part || part==Level.Core || Level.IsCoreConnected(part) || Level.IsReturning(part)) continue;
+                if(!partProperties.TryGetValue(part,out var partBlock)) {partBlock=new MaterialPropertyBlock();partProperties.Add(part,partBlock);}
+                float pulse=Level.Vfx?Level.Vfx.GrabPulse(part):0;
+                partBlock.SetColor("_Color",UnityEngine.Color.Lerp(Color,new Color(1,.95f,.55f,1),pulse)); partBlock.SetFloat("_Width",Width*(1+.3f*pulse));
                 foreach(var renderer in part.VisualRenderers) {
                     if(!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
                     var filter=renderer.GetComponent<MeshFilter>(); if(!filter || !filter.sharedMesh) continue;
@@ -39,8 +43,8 @@ namespace PhysicalAssembly
                         go.AddComponent<MeshFilter>().sharedMesh=mesh; proxy=go.AddComponent<MeshRenderer>();
                         proxy.enabled=false; proxies[renderer]=proxy;
                     }
-                    proxy.SetPropertyBlock(properties);
-                    Draws.Add(new Draw {mesh=mesh,renderer=proxy,matrix=renderer.localToWorldMatrix,properties=properties});
+                    proxy.SetPropertyBlock(partBlock);
+                    Draws.Add(new Draw {mesh=mesh,renderer=proxy,matrix=renderer.localToWorldMatrix,properties=partBlock});
                 }
             }
         }

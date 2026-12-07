@@ -100,9 +100,16 @@ namespace FireRescue
 
     // RAIN FAN. Both open palms pushed toward the forest for one second start
     // a wide spray; closing a hand or turning it away stops it at once.
+    // Back in the Emberdeep flow (owner 2026-12-03, LoopSpec §3.8), against today's hand rules:
+    // - "Open" is palm water's gate (EmberdeepPalmGesture.OpenStart/OpenHold, openness .70 to start, held to .62), or the
+    //   strict five-finger read. The old start gate was only the strict read (every finger under 40 deg), which a relaxed
+    //   hand misses (headset test 3 moved palm water off it), and it held to closure .5, past the grabs' .42.
+    // - A pinching hand (thumb tip on the index tip) is never a fan hand: pinches pick pieces and press UI.
+    // - The palms stand side by side: MinimumSeparation is measured across the push. Palm water brings the other hand in
+    //   BEHIND the water hand (a fingertip on its back), so one open palm and a pressing hand never arm the fan.
     public sealed class EmberdeepFanGesture
     {
-        public const float ArmSeconds=1f,LossGraceSeconds=.25f,MinimumSeparation=.12f;
+        public const float ArmSeconds=1f,LossGraceSeconds=.25f,MinimumSeparation=.12f,PinchGap=.03f;
         public bool Ready {get;private set;}
         public bool Active {get;private set;}
         public float Arm01 {get;private set;}
@@ -110,18 +117,27 @@ namespace FireRescue
         public Vector3 Direction {get;private set;}
         float arm,lost;
         public void Reset(){Ready=Active=false;Arm01=arm=lost=0;}
+        public static bool Pinching(EmberdeepSpellHand hand)=>hand.TryTip(0,out var thumb) && hand.TryTip(1,out var index) && Vector3.Distance(thumb,index)<PinchGap;
+        public static bool OpenEnough(EmberdeepSpellHand hand,bool held)=>hand.Open
+            || hand.CurlsValid && EmberdeepPalmGesture.Openness(hand.Closure)>=(held?EmberdeepPalmGesture.OpenHold:EmberdeepPalmGesture.OpenStart);
         bool Posed(EmberdeepSpellHand hand,Vector3 toward)
         {
-            if(!hand.Usable)return false;
-            bool open=Active?hand.CurlsValid && hand.Closure<.5f:hand.Open;
-            return open && Vector3.Dot(hand.Normal,toward)>(Active?.2f:.35f);
+            if(!hand.Usable || Pinching(hand))return false;
+            return OpenEnough(hand,Active) && Vector3.Dot(hand.Normal,toward)>(Active?.2f:.35f);
+        }
+        // Horizontal distance between the palms across the push direction.
+        public static float Across(Vector3 a,Vector3 b,Vector3 toward)
+        {
+            var flat=Vector3.ProjectOnPlane(toward,Vector3.up);
+            var gap=Vector3.ProjectOnPlane(b-a,Vector3.up);
+            return flat.sqrMagnitude<1e-6f?gap.magnitude:Vector3.ProjectOnPlane(gap,flat.normalized).magnitude;
         }
         public void Sample(EmberdeepSpellHand left,EmberdeepSpellHand right,Vector3 toward,bool allowed,float dt)
         {
             if(!allowed || !float.IsFinite(dt) || dt<=0 || toward.sqrMagnitude<1e-6f){Reset();return;}
             dt=Mathf.Min(dt,.1f);toward=toward.normalized;
             bool posed=Posed(left,toward) && Posed(right,toward)
-                && Vector3.Distance(left.Contact,right.Contact)>=MinimumSeparation
+                && Across(left.Contact,right.Contact,toward)>=MinimumSeparation
                 && Vector3.Angle(left.Normal,right.Normal)<70;
             if(posed)
             {

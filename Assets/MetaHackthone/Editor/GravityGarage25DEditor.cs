@@ -30,7 +30,6 @@ namespace PhysicalAssembly.Editor
             if(state==PlayModeStateChange.ExitingPlayMode){Time.timeScale=SessionState.GetFloat(Clock,1);Time.fixedDeltaTime=SessionState.GetFloat(Step,.02f);}
             if(state==PlayModeStateChange.EnteredEditMode)EditorApplication.delayCall+=()=>{EditorSceneManager.playModeStartScene=AssetDatabase.LoadAssetAtPath<SceneAsset>(SessionState.GetString(PreviousScene,""));SessionState.SetBool(Session,false);SessionState.SetBool(Session+".Started",false);};
         };}
-        [MenuItem("MetaHackthone/Gravity Garage 2.5D Level Editor")]
         public static void OpenWindow(){var w=GetWindow<GravityGarage25DEditor>();w.titleContent=new GUIContent("Gravity Garage 2.5D");w.minSize=new Vector2(620,500);w.Show();}
         void OnEnable()
         {

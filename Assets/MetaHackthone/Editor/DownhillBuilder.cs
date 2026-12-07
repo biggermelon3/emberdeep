@@ -13,7 +13,6 @@ namespace PhysicalAssembly.Editor
     {
         public const string ScenePath="Assets/MetaHackthone/Scenes/DownhillSandbox.unity";
         public const string SettingsPath="Assets/MetaHackthone/Generated/DownhillSettings.asset";
-        [MenuItem("MetaHackthone/Downhill/Build level assets")]
         public static void Build()
         {
             BuildingSceneAuthoring.ProtectAuthoredScene(ScenePath);

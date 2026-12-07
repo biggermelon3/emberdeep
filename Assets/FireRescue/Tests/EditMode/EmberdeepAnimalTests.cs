@@ -7,6 +7,107 @@ namespace FireRescue.Tests
     {
         static void Clear(FireRun run){foreach(var a in run.Animals)run.ApplyAnimalWater(a.Position,100,.6f);foreach(var t in run.Trees)if(t.State==TreeState.Burning)run.ApplyWater(t.Position,1000,.1f);}
         static void Tick(FireRun run,float seconds){for(int i=0;i<Mathf.CeilToInt(seconds/.05f);i++)run.Tick(.05f,false);}
+        [Test] public void EmberdeepFlocksWaitClearOfTheTreesUntilTheLastSheepIsDoused()
+        {
+            for(int stage=0;stage<EmberdeepLevels.Count;stage++)
+            {
+                var run=EmberdeepLevelBot.Load(stage);
+                EmberdeepLevelBot.StartFight(run);
+                var sheep=run.Animals[0];
+                sheep.OnFire=true;
+                foreach(var t in run.Trees)if(t.State==TreeState.Burning)run.ApplyWater(t.Position,1000,.01f);
+                for(int frame=0;frame<100;frame++)
+                {
+                    run.Tick(.05f,false);
+                    Assert.AreEqual(FirePhase.Fighting,run.Phase);
+                    foreach(var a in run.Animals)
+                    {
+                        Assert.AreEqual(AnimalState.Waiting,a.State);
+                        // Clear of every trunk. Since cs:457 (play tiles on any tile) a tree may stand beside or behind the
+                        // flock, so the clearance is the real distance, not depth behind every tree on the board.
+                        foreach(var tree in run.Trees)
+                            Assert.GreaterOrEqual(Vector2.Distance(new Vector2(a.Position.x,a.Position.z),new Vector2(tree.Position.x,tree.Position.z)),FireRun.SheepTreeClearance-.001f);
+                    }
+                }
+                run.ApplyAnimalWater(sheep.Position+Vector3.up*FireRun.AnimalHeight,100,.1f);
+                Tick(run,35);
+                Assert.AreEqual(run.Animals.Length,run.AnimalsSaved,"stage "+stage);
+            }
+        }
+        [TestCase(0)]
+        [TestCase(1)]
+        public void PinchLiftsABurningSheepAndReleasesItClearOfTheTree(int side)
+        {
+            var run=EmberdeepLevelBot.Load(2);
+            EmberdeepLevelBot.StartFight(run);
+            var arena=new GameObject("Sheep pinch");
+            try
+            {
+                arena.transform.localScale=Vector3.one*.08f;
+                var sheep=run.Animals[0];
+                sheep.OnFire=true;
+                // The game turns the pinch off while the fire burns (SheepPinchPhase); this checks the lift and release itself.
+                var input=new EmberdeepSheepInteraction{PinchAllowed=true};
+                void Sample(Vector3 point,float span)
+                {
+                    var hand=new EmberdeepPieceGrasp.Hand{PinchValid=true,PinchPointValid=true,Pinch=span,PinchPoint=point};
+                    input.Step(run,arena.transform,default,default,.05f,leftPinch:side==0?hand:default,rightPinch:side==1?hand:default);
+                }
+                var wool=arena.transform.TransformPoint(EmberdeepSheepInteraction.Center(sheep));
+                Sample(wool,.015f);
+                Assert.False(input.OwnsHand(side),"tracking may start closed");
+                Sample(wool,.04f);
+                Sample(wool,.015f);
+                Assert.AreEqual(side,sheep.HeldBy);
+                var overTree=arena.transform.TransformPoint(run.Trees[0].Position+Vector3.up*1.5f);
+                for(int i=0;i<8;i++)Sample(overTree,.024f);
+                Assert.Greater(sheep.Position.y,1);
+                Assert.True(sheep.OnFire);
+                input.Step(run,arena.transform,default,default,.05f);
+                Assert.True(input.OwnsHand(side),"one frame of tracking loss");
+                Sample(overTree,.04f);
+                Tick(run,2);
+                Assert.AreEqual(-1,sheep.HeldBy);
+                Assert.AreEqual(run.SheepGround(sheep.Position.x,sheep.Position.z),sheep.Position.y,1e-4f,"on its tile's ground (heights, 2026-12-05)");
+                foreach(var tree in run.Trees)Assert.GreaterOrEqual(sheep.Position.z-tree.Position.z,FireRun.SheepTreeClearance-.001f);
+                run.ApplyAnimalWater(sheep.Position+Vector3.up*FireRun.AnimalHeight,20,.1f);
+                Assert.False(sheep.OnFire);
+            }
+            finally{Object.DestroyImmediate(arena);}
+        }
+        [TestCase(0)]
+        [TestCase(1)]
+        public void APinchPicksNoSheepWhileTheFireBurns(int side)
+        {
+            Assert.True(FireRescueGame.SheepPinchPhase(FirePhase.Preparing),"Plan");
+            Assert.False(FireRescueGame.SheepPinchPhase(FirePhase.Fighting),"the fire");
+            Assert.True(FireRescueGame.SheepPinchPhase(FirePhase.Cleared));Assert.True(FireRescueGame.SheepPinchPhase(FirePhase.Won));
+            var run=EmberdeepLevelBot.Load(2);
+            EmberdeepLevelBot.StartFight(run);
+            var arena=new GameObject("Sheep pinch in the fire");
+            try
+            {
+                arena.transform.localScale=Vector3.one*.08f;
+                var sheep=run.Animals[0];
+                var input=new EmberdeepSheepInteraction{PinchAllowed=FireRescueGame.SheepPinchPhase(run.Phase)};
+                var wool=arena.transform.TransformPoint(EmberdeepSheepInteraction.Center(sheep));
+                foreach(float span in new[]{.04f,.015f,.04f,.015f})
+                {
+                    var hand=new EmberdeepPieceGrasp.Hand{PinchValid=true,PinchPointValid=true,Pinch=span,PinchPoint=wool};
+                    input.Step(run,arena.transform,default,default,.05f,leftPinch:side==0?hand:default,rightPinch:side==1?hand:default);
+                }
+                Assert.False(input.OwnsHand(side),"no pinch pick-up during the fire");
+                Assert.AreEqual(-1,sheep.HeldBy);
+                input.PinchAllowed=true;
+                foreach(float span in new[]{.04f,.015f})
+                {
+                    var hand=new EmberdeepPieceGrasp.Hand{PinchValid=true,PinchPointValid=true,Pinch=span,PinchPoint=wool};
+                    input.Step(run,arena.transform,default,default,.05f,leftPinch:side==0?hand:default,rightPinch:side==1?hand:default);
+                }
+                Assert.AreEqual(side,sheep.HeldBy,"the same pinch picks it up once allowed");
+            }
+            finally{Object.DestroyImmediate(arena);}
+        }
         [Test] public void EverySectorHasAnAuthoredFlockAndNoTreeCash()
         {
             var run=new FireRun();int[] counts={3,4,5,6,8};
@@ -49,7 +150,9 @@ namespace FireRescue.Tests
         }
         [Test] public void ArrivalPaysOnceAndSafeDepartureSettlesUnfinishedAnimations()
         {
-            var run=new FireRun();run.StartStage();Clear(run);Assert.AreEqual(25,run.Coins);
+            // Intent changed (owner 2026-11-28): every survivor is paid the moment the forest is saved (the count and the
+            // coins were short while the last sheep walked to the creek); arrival pops the reward without paying again.
+            var run=new FireRun();run.StartStage();Clear(run);Assert.AreEqual(100,run.Coins);
             run.EvacuateSafeAnimals();Assert.AreEqual(100,run.Coins);Tick(run,20);run.EvacuateSafeAnimals();Assert.AreEqual(100,run.Coins);
             Assert.True(run.StartStage());Assert.AreEqual(100,run.Coins);Assert.Zero(run.AnimalsSaved);
         }

@@ -16,8 +16,11 @@ namespace FireRescue
         // ~40 deg down to the middle of a 4-row field). Headset test 4 (same day): "tilted is good, want it farther", and
         // the piece tray moved to the front lip (EmberdeepPieceView.TrayCentre), so the board goes 6 cm further back and
         // Tilted is the default: front row 52 cm out, the tray row ~43 cm out and ~52 deg down, the back row ~76 cm out.
+        // Owner's playtest round 2 (2026-12-05): "+10" on the DISTANCE readout, so the default is .22: front row 62 cm out,
+        // the back row ~90 cm (tilted ~86). The pump no longer follows the distance (EmberdeepBoardLayout.PumpForwardFor)
+        // and the bell hangs over the field's front third (EmberdeepRimHud.BellDepth), so both stay in seated reach.
         // A player who never moved a slider gets this; a saved value wins.
-        public const float DefaultHeight=-.14f,DefaultDistance=.12f;
+        public const float DefaultHeight=-.14f,DefaultDistance=.22f;
         public const bool DefaultTilted=true;
         // Range (same test: even -14 was not low enough for an overview of the whole field):
         //   height -35: board top 71 cm under the eye. A seated eye is ~1.15-1.25 m over the floor (seat ~.45 m), so this
@@ -28,13 +31,13 @@ namespace FireRescue
         //     hide the back rows; no higher.
         //   distance -15: front row 25 cm ahead, the plinth's front tip (1.9 units = 15 cm before the front row) ~10 cm
         //     from the eye, at the chest.
-        //   distance +30: front row 70 cm, back row (3 x 1.15 units = 28 cm further) ~98 cm. With -35 that keeps the
-        //     default's ~40 deg look-down to the middle of the field, only smaller and farther: the overview. The cost is
-        //     reach: from the shoulder (~25 cm under and ~13 cm behind the eye, PortableJointAim) a seated arm plus a lean
-        //     reaches ~.72 m from the eye at the default height (the default back row is .74 m), so past ~+5 the back-row
-        //     piece squares need a deeper lean, and at +30 the player stands or places pieces on the front rows only.
-        //     Water is aimed, not reached, so it is not limited by this.
-        public const float HeightMin=-.35f,HeightMax=.15f,DistanceMin=-.15f,DistanceMax=.30f;
+        //   distance +40 (was +30; raised with the +10 cm default on 2026-12-05 so the slider keeps ~18 cm of room past it):
+        //     front row 80 cm, back row (3 x 1.15 units = 28 cm further) ~108 cm. With -35 that keeps a ~40 deg look-down
+        //     to the middle of the field, only smaller and farther: the overview. The cost is reach: from the shoulder
+        //     (~25 cm under and ~13 cm behind the eye, PortableJointAim) a seated arm plus a lean reaches ~.72 m from the
+        //     eye at the default height, so the back-row tiles of the default board need a lean, and at +40 the player
+        //     stands or places pieces on the front rows only. Water is aimed, not reached, so it is not limited by this.
+        public const float HeightMin=-.35f,HeightMax=.15f,DistanceMin=-.15f,DistanceMax=.40f;
         public const float Step=.01f;
         public static event System.Action Changed;
         static float height=float.NaN,distance=float.NaN;

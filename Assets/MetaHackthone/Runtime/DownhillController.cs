@@ -10,13 +10,14 @@ namespace PhysicalAssembly
 
     public sealed partial class DownhillController : MonoBehaviour, IBuildModeTarget, IAssemblyInteractionRules, IAssemblyCollisionRules
     {
-        public const string BuildInstructions="WEIGHTLESS BUILDING\nPinch to lift; release near a socket to attach.\nTurn the wheel to inspect your design; launch heading stays fixed.\nSTART begins the countdown.";
+        public const string BuildInstructions="WEIGHTLESS BUILDING\nPinch or hold grip to lift. Release near a socket to attach.\nTurn the wheel to inspect your design; launch heading stays fixed.\nSTART begins the countdown.";
         public WorkshopBootstrap Workshop { get; private set; }
         public DownhillSettings Settings { get; private set; }
         public DownhillCourse Course { get; private set; }
         public DownhillPresentation Presentation { get; private set; }
         public float BuildScale => Presentation.BuildScale;
-        public float TestScale => Presentation.TestScale;
+        public float BuildingLayoutScale => ActiveLayout?ActiveLayout.BuildingScale:1f;
+        public float TestScale => Presentation.TestScale*(!FactoryLevel && (Settings.Campaign || DesignModeSession.Enabled) && CurrentCourse==SandboxCourseId.TeleportPipes?Settings.Level2VehicleScale:1f);
         // Garage comparisons use one physical test scale, independent of the authored palette size.
         public float TransferScale => TestScale/(Settings.UseGravityGarage && Core?Core.GeometryScale:BuildScale);
         public AssemblyPart Core { get; private set; }
@@ -28,10 +29,13 @@ namespace PhysicalAssembly
         public bool SupportsModeGesture => false;
         public bool IsBuilding => State==DownhillState.Build;
         public ModeGestureDirection GestureDirection => IsBuilding?ModeGestureDirection.Open:ModeGestureDirection.Close;
-        public bool CanSwitchMode => !VictoryInProgress && (!GarageComparing || garageAdvancing) && State!=DownhillState.Transition && !Workshop.World.HasHolds && !Workshop.World.IsBusy && !Workshop.RepositionRequested;
+        public bool CanSwitchMode => !SandboxFirstEntryIntro.Playing && !VictoryInProgress && (!GarageComparing || garageAdvancing) && State!=DownhillState.Transition && !Workshop.World.HasHolds && !Workshop.World.IsBusy && !Workshop.RepositionRequested;
         public int BuildCyclesUsed => 1;
         public BuildModeGesture ModeGesture { get; }=new();
         public ChallengeGestureFeedback GestureFeedback { get; private set; }
+        public SandboxAudioController Audio { get; private set; }
+        public SandboxPresentation Feedback { get; private set; }
+        public SandboxVfxController Vfx { get; private set; }
         public DownhillRotationWheel RotationWheel => Course.RotationWheel;
         public DownhillSpawnPreview SpawnPreview { get; private set; }
         public bool Rotating => rotationHand>=0;
@@ -72,26 +76,37 @@ namespace PhysicalAssembly
         public void Initialize(WorkshopBootstrap workshop,DownhillSettings settings,DownhillCourse course=null)
         {
             Workshop=workshop; Settings=settings; InitializeCampaign(); Course=course?course:DownhillCourse.Build(settings,workshop.Arena);
+            var initial=FindLayout(CurrentCourse);
+            if(!initial && Workshop.Layout.GetComponent<SandboxFactoryLevel>()) initial=Workshop.Layout.GetComponent<SandboxFactoryLevel>().Layout;
+            if(initial) {
+                if(!initial.Validate(out var layoutError)) throw new InvalidOperationException(layoutError);
+                foreach(var item in Workshop.Layout.LevelLayouts) if(item) item.gameObject.SetActive(item==initial);
+                initial.Bind(Workshop.Layout); Course=initial.Course;
+            }
             workshop.World.Rules=this; workshop.World.HoldsChanged+=HoldsChanged; workshop.World.TopologyChanged+=TopologyChanged;
             Course.EnsureControls(settings);
             Course.ConfigurePhysics();
             Presentation=Course.GetComponent<DownhillPresentation>();
             if(!Presentation) Presentation=Course.gameObject.AddComponent<DownhillPresentation>();
             Presentation.Initialize(Course,settings,Workshop.Layout); Presentation.Configure();
-            if(Course.SandboxPolish) { PalmMenu=gameObject.AddComponent<SandboxPalmMenu>(); PalmMenu.Initialize(this); }
             workshop.World.FloatingBuild=true; workshop.World.ConstrainBuildMotion=true; workshop.World.QuarterTurnBlocks=true;
             workshop.World.BuildSpring=settings.BuildSpring;
-            workshop.World.SocketDistance=settings.SnapRadius; workshop.World.AttachDistance=Mathf.Max(.10f,settings.SnapRadius+.01f);
+            workshop.World.TwoHandGrab=settings.TwoHandGrab; workshop.World.TwoHandMinSpan=settings.TwoHandMinSpan;
+            workshop.World.SocketDistance=settings.SnapRadius*(ActiveLayout?ActiveLayout.BuildingScale:1f); workshop.World.AttachDistance=Mathf.Max(.10f,settings.SnapRadius+.01f)*(ActiveLayout?ActiveLayout.BuildingScale:1f);
             if(settings.DesignerBuilder) { DragBuilder=gameObject.AddComponent<SandboxDragBuilder>(); DragBuilder.Initialize(this); }
             RotationWheel.Controller=this;
             Course.ModeButton.Pressed=()=>TrySwitchMode();
             buttonLabel=Course.ModeButton.GetComponentInChildren<TextMesh>();
             SpawnPreview=new GameObject("Sandbox car preview").AddComponent<DownhillSpawnPreview>();
             SpawnPreview.Initialize(this);
+            Workshop.RebindLevelPresentation();
+            Feedback=GetComponent<SandboxPresentation>(); if(!Feedback) Feedback=gameObject.AddComponent<SandboxPresentation>(); Feedback.Initialize(this);
+            Audio=GetComponent<SandboxAudioController>(); if(!Audio) Audio=gameObject.AddComponent<SandboxAudioController>(); Audio.Initialize(this);
+            Vfx=GetComponent<SandboxVfxController>(); if(!Vfx) Vfx=gameObject.AddComponent<SandboxVfxController>(); Vfx.Initialize(Feedback,settings.Vfx);
             if(Application.isEditor) { var panel=gameObject.AddComponent<GravityGaragePanel>(); panel.Level=this; }
         }
         public SandboxDragBuilder DragBuilder { get; private set; }
-        public SandboxPalmMenu PalmMenu { get; private set; }
+
         public bool IsCoreConnected(AssemblyPart part) => part && connected.Contains(part);
         public bool IsReturning(AssemblyPart part) => boundaryReturns.ContainsKey(part);
         public void SpawnKit()
@@ -117,6 +132,8 @@ namespace PhysicalAssembly
         }
         public bool TryLoadDesignPreset()
         {
+            if(FactoryLevel && CurrentCourse==SandboxCourseId.BeautifulCorner && FactoryLevel.UseStarterPalette) return TryLoadDesignerExample();
+            if(FactoryLevel) return FactoryLevel.TestCar && TryLoadFactoryCar(FactoryLevel.TestCar);
             if(!DesignModeSession.Enabled) return false;
             if(Settings.DesignerBuilder) return TryLoadDesignerExample();
             if(Settings.UseGravityGarage) return LoadGaragePreset(GravityGaragePreset.BigFront);
@@ -246,23 +263,30 @@ namespace PhysicalAssembly
         }
         void Update()
         {
-            if(Course && Course.SandboxPolish) TickSandboxPolish(Time.unscaledDeltaTime);
+            if(Course && Course.SandboxPolish) { TickSandboxPolish(Time.unscaledDeltaTime); TickSoulStream(Time.unscaledDeltaTime); }
             TickReturns(Time.deltaTime);
             if(State==DownhillState.Countdown) UpdateCountdown();
             UpdateControls();
         }
         void UpdateCountdown()
         {
+            if(CampaignPresentation) { if(countdownNumber!=0) { countdownNumber=0; Presentation.SetCountdown(""); } return; }
             int seconds=Mathf.Clamp(Mathf.CeilToInt((CountdownRemaining-Settings.GoDuration)/Settings.CountdownStep),0,3);
             if(seconds==countdownNumber) return;
             countdownNumber=seconds;
             Presentation.SetCountdown(seconds>0?seconds.ToString():"GO");
+            if(seconds>0 && Feedback) Feedback.Emit(SandboxSoundCue.Countdown,Course.StartPoint.position);
             Workshop.Session.Notify(seconds>0?$"STARTING IN {seconds}":"GO");
         }
         void UpdateControls()
         {
             if(!Course) return;
-            if(Presentation && Presentation.Interface) Presentation.Interface.SetNextLevelAvailable(CanAdvanceLevel);
+            if(Presentation && Presentation.Interface) {
+                Presentation.Interface.SetNextLevelAvailable(CanAdvanceLevel);
+                // Unlocking courses pulse once their reward reaches the button; the rest pulse as soon as Next Level is offered.
+                var next=Presentation.Interface.NextLevelButton?Presentation.Interface.NextLevelButton.GetComponent<FloatingStartButton>():null;
+                if(next && !HasReward) next.RewardPulse=CanAdvanceLevel;
+            }
             Course.ModeButton.Interactable=Core && CanSwitchMode && !Rotating;
             if(buttonLabel) buttonLabel.text="START";
             if(Presentation)
@@ -290,7 +314,7 @@ namespace PhysicalAssembly
         bool Exposed(AssemblySocket socket,AssemblyPart ignored)
         {
             if(!socket) return false;
-            foreach(var hit in Physics.OverlapSphere(socket.WorldPosition+socket.Normal*.002f,.001f,~0,QueryTriggerInteraction.Ignore))
+            foreach(var hit in Physics.OverlapSphere(socket.WorldPosition+socket.Normal*(.002f*BuildingLayoutScale),.001f*BuildingLayoutScale,~0,QueryTriggerInteraction.Ignore))
             {
                 var b=hit.GetComponentInParent<AssemblyBody>();
                 if(IsBuildBlocker(hit) && b && b.Part!=socket.Body.Part && b.Part!=ignored) return false;
@@ -303,7 +327,7 @@ namespace PhysicalAssembly
             return true;
         }
         readonly List<Vector3> colliderVertices=new();
-        IEnumerable<Vector3> ColliderPoints(Collider collider)
+        internal IEnumerable<Vector3> ColliderPoints(Collider collider)
         {
             // Work from shape-local bounds. A world AABB grows when the arena turns,
             // incorrectly lifting cars above the ramp.
@@ -329,6 +353,7 @@ namespace PhysicalAssembly
         // world AABBs, gives the same ramp clearance at every arena heading.
         public Pose SandboxPlacement(out Quaternion delta)
         {
+            if(FactoryLevel) Course.StartPoint.SetPositionAndRotation(FactoryLevel.Start.position,FactoryLevel.Start.rotation);
             if(Settings.Level3D && Course3D){var pose=Course3D.ReleasePose(connected.ToArray(),Core,TransferScale);delta=pose.rotation*Quaternion.Inverse(Core.MainBody.Rigidbody.rotation);return pose;}
             if(Settings.Level25D && Course25D){var pose=GravityGarage25DVehicle.ReleasePose(connected.ToArray(),Core,Course25D,TransferScale);delta=pose.rotation*Quaternion.Inverse(Core.MainBody.Rigidbody.rotation);return pose;}
             if(GarageCourse && GarageCourse.Markers) {
@@ -361,9 +386,10 @@ namespace PhysicalAssembly
             Presentation.FollowCore(Core);
             rotationCenter=RotationWheel.transform.position; rotationPivot=Core.MainBody.Rigidbody.position;
             rotationOrigin=Vector3.ProjectOnPlane(point-rotationCenter,Course.WorkbenchFrame.up);
-            if(rotationOrigin.sqrMagnitude<.0025f) return false;
+            if(rotationOrigin.sqrMagnitude<.0025f*BuildingLayoutScale*BuildingLayoutScale) return false;
             rotationHand=hand; moving.Clear(); moving.AddRange(Capture(connected.SelectMany(p=>p.Bodies)));
             wheelStartRotation=RotationWheel.transform.rotation;
+            ResetWheelSteps();
             Workshop.World.ExternalHold=true; UpdateControls(); return true;
         }
         Vector3 rotationTarget; bool rotationPending;
@@ -372,8 +398,9 @@ namespace PhysicalAssembly
         {
             if(hand!=rotationHand || !Rotating) return;
             var direction=Vector3.ProjectOnPlane(point-rotationCenter,Course.WorkbenchFrame.up);
-            if(direction.sqrMagnitude<.0025f) return;
+            if(direction.sqrMagnitude<.0025f*BuildingLayoutScale*BuildingLayoutScale) return;
             float angle=Vector3.SignedAngle(rotationOrigin,direction,Course.WorkbenchFrame.up);
+            if(CampaignPresentation){ApplyWheelStep(angle);return;}
             var delta=Quaternion.AngleAxis(angle,Course.WorkbenchFrame.up);
             var pivot=rotationPivot;
             float groupRadius=moving.Max(s=>Vector3.Distance(s.Body.Rigidbody.position,pivot));
@@ -396,6 +423,7 @@ namespace PhysicalAssembly
         public void EndRotation(int hand)
         {
             if(hand!=rotationHand || !Rotating) return;
+            ResetWheelSteps();
             rotationPending=false; rotationHand=-1; Workshop.World.ExternalHold=false; moving.Clear(); UpdateControls();
         }
         public void CancelRotation()
@@ -409,7 +437,7 @@ namespace PhysicalAssembly
             if(!tracked)
             {
                 wheelOpenSince[hand]=-1;
-                if(rotationHand==hand) rotationPending=false;
+                if(rotationHand==hand) {rotationPending=false;SuspendWheelSteps();}
                 else wheelGrips[hand].Reset();
                 return rotationHand==hand;
             }
@@ -432,19 +460,26 @@ namespace PhysicalAssembly
         public bool TryStart()
         {
             if(!IsBuilding || !CanSwitchMode || Rotating) return false;
+            if(FactoryLevel && !FactoryLevel.Validate(out var factoryError)) { Workshop.Session.Notify(factoryError); return false; }
+            if(ActiveLayout && !ActiveLayout.Validate(out var layoutError)) { Workshop.Session.Notify(layoutError); return false; }
             if(!Core || connected.Count==0) return false;
             CompleteBoundaryReturns();
-            if(PalmMenu) PalmMenu.Close();
+            
             State=DownhillState.Transition; saved.Clear(); saved.AddRange(Capture(kit.SelectMany(p=>p.Bodies)));
             Workshop.World.EditingEnabled=false; Workshop.Session.ClearInput(); returns.Clear();
             try
             {
                 simulationRoot=new GameObject("Sandbox test vehicle"); SimulationWorld=simulationRoot.AddComponent<AssemblyWorld>();
+                if(FactoryLevel) {
+                    FactoryLevel.ResetPuzzles(false);
+                    simulationRoot.AddComponent<SandboxPuzzleRun>().Level=this;
+                    simulationRoot.AddComponent<SandboxFactoryPathAssist>().Level=this;
+                }
                 var originals=connected.ToArray(); var map=new Dictionary<string,AssemblyPart>();
                 float scale=TransferScale;
                 var origin=Core.MainBody.Rigidbody.position;
                 var placement=SandboxPlacement(out var delta);
-                var target=placement.position+Course.transform.TransformVector(Presentation.TestPosition-Presentation.BuildPosition);
+                var target=placement.position+Course.SandboxFrame.parent.TransformVector(Presentation.TestPosition-Presentation.BuildPosition);
                 var destinations=new List<(AssemblyBody body,Vector3 position,Quaternion rotation)>();
                 foreach(var p in originals)
                 {
@@ -466,14 +501,19 @@ namespace PhysicalAssembly
                     if(!SimulationWorld.Connect(edge)) throw new InvalidOperationException("Could not reconstruct vehicle connection.");
                 }
                 SimulationCore=map[Core.InstanceId];
+                if(Feedback) Feedback.BindSimulation();
+                if(Audio) Audio.BindSimulation();
                 // Ignore contact within the welded vehicle, including non-adjacent blocks.
                 var bodies=SimulationWorld.Parts.Values.SelectMany(p=>p.Bodies).ToArray();
                 for(int i=0;i<bodies.Length;i++) for(int j=i+1;j<bodies.Length;j++)
                     foreach(var a in bodies[i].Colliders) foreach(var b in bodies[j].Colliders) SimulationWorld.Collisions.Acquire(a,b,"vehicle");
+                StopSoulStream(); // hand the particle budget to the launch transfer
+                if(CampaignPresentation)PrepareLaunchEffects(destinations);
                 foreach(var p in kit) p.gameObject.SetActive(false);
                 Workshop.World.EditingEnabled=false; SimulationWorld.EditingEnabled=false;
                 Presentation.SetBuilding(false); ModeGesture.Reset(true); SpawnPreview.Hide();
-                transition=StartCoroutine(Approach(destinations)); UpdateControls(); return true;
+                if(Feedback) Feedback.BeginTransfer(Core.MainBody.transform,Course.StartPoint,CampaignPresentation?LaunchDecomposeSeconds:.15f,CampaignPresentation?LaunchTravelSeconds:Mathf.Max(.01f,Settings.TransitionDuration-.15f));
+                transition=StartCoroutine(CampaignPresentation?LaunchTransfer():Approach(destinations)); UpdateControls(); return true;
             }
             catch(Exception error)
             {
@@ -502,16 +542,23 @@ namespace PhysicalAssembly
                 if(elapsed<Settings.TransitionDuration) yield return null;
             } while(elapsed<Settings.TransitionDuration);
             testStart=Capture(SimulationWorld.Parts.Values.SelectMany(p=>p.Bodies)).ToArray();
-            transition=null; BeginCountdown();
+            transition=null;
+            if(FactoryLevel) { State=DownhillState.Countdown; ResetRun(true); }
+            else BeginCountdown();
         }
         void BeginCountdown()
         {
-            elapsed=stalled=0; countdownNumber=-1;
-            physicsStartTime=Time.unscaledTime+Settings.CountdownStep*3+Settings.GoDuration;
+            if(Audio) Audio.StopVehicle();
+            if(Feedback) Feedback.CompleteTransfer(SimulationCore?SimulationCore.MainBody.transform.position:Course.StartPoint.position,SimulationCore);
+            elapsed=stalled=0; countdownNumber=-1; finishBraking=false;
+            float countdown=Settings.CountdownStep*3+Settings.GoDuration;
+            // Campaign: no 3-2-1. A brief rest only, never longer than the configured countdown.
+            physicsStartTime=Time.unscaledTime+(CampaignPresentation?Mathf.Min(Settings.LaunchPause,countdown):countdown);
             State=DownhillState.Countdown; UpdateCountdown(); UpdateControls();
-            var desktop=Workshop.GetComponent<DesktopInputAdapter>();if(Settings.Level3D && desktop && desktop.IsDesktop && desktop.View)desktop.FrameGarage();
+            var desktop=Workshop.GetComponent<DesktopInputAdapter>();if((Settings.Level3D || FactoryLevel) && desktop && desktop.IsDesktop && desktop.View)desktop.FrameGarage();
         }
-        void SetTestClock()
+        // Internal: the first-entry intro runs its own cars under the same miniature physics clock.
+        internal void SetTestClock()
         {
             if(ownsClock) return;
             previousTimeScale=Time.timeScale; previousFixedStep=Time.fixedDeltaTime; ownsClock=true;
@@ -521,7 +568,7 @@ namespace PhysicalAssembly
             // Two CCD steps per 90 Hz frame keep the valley simulation bounded.
             Time.fixedDeltaTime=Settings.Level3D?speed/180f:Settings.UseGravityGarage?Mathf.Sqrt(GarageWorldScale)/240:previousFixedStep*speed;
         }
-        void RestoreClock()
+        internal void RestoreClock()
         {
             if(!ownsClock) return;
             Time.timeScale=previousTimeScale; Time.fixedDeltaTime=previousFixedStep; ownsClock=false;
@@ -535,7 +582,8 @@ namespace PhysicalAssembly
                 {
                     foreach(var body in SimulationWorld.Parts.Values.SelectMany(p=>p.Bodies))
                     { body.Rigidbody.isKinematic=false; body.Rigidbody.useGravity=true; StopBody(body); body.Rigidbody.collisionDetectionMode=CollisionDetectionMode.ContinuousDynamic; body.Rigidbody.ResetInertiaTensor(); }
-                    SetTestClock(); if(Settings.UseGravityGarage) BeginGarageRun(); elapsed=stalled=0; State=DownhillState.Running; Presentation.SetCountdown("");
+                    SetTestClock(); if(Settings.UseGravityGarage) BeginGarageRun(); elapsed=stalled=0; State=DownhillState.Running; if(FactoryLevel) FactoryLevel.ResetPuzzles(true); Presentation.SetCountdown("");
+                    if(Feedback) Feedback.Emit(SandboxSoundCue.Go,SimulationCore.MainBody.transform.position,SimulationCore);
                     Workshop.Session.Notify("TESTING — Retry to run again, or Back to Build to edit.");
                 }
                 return;
@@ -551,16 +599,23 @@ namespace PhysicalAssembly
         void Resolve(bool success)
         {
             if(VictoryInProgress || State==DownhillState.Success) return;
+            finishBraking=false;
             State=success?DownhillState.Success:DownhillState.Failed;
-            if(success && Settings.Campaign && !DesignModeSession.Enabled) SandboxCampaignSession.Complete(CurrentCourse);
+            if(Audio) Audio.StopVehicle();
+            if(Feedback) Feedback.Emit(success?SandboxSoundCue.Success:SandboxSoundCue.Failure,SimulationCore?SimulationCore.MainBody.transform.position:Course.SandboxFrame.position,SimulationCore);
+            if(FactoryLevel) FreezeSimulation();
+            if(success && Settings.Campaign && !DesignModeSession.Enabled) SandboxCampaignSession.Complete(CurrentCourse,Settings.Level4);
             if(success && Course.SandboxPolish && Settings.Campaign && SimulationWorld && !DesignModeSession.Enabled) BeginVictoryReturn();
             UpdateControls();
-            Workshop.Session.Notify(success?(Settings.Campaign?(CurrentCourse==SandboxCourseId.GravityGarage?"LEVEL 1 COMPLETE! Next Level is ready.":"ALL LEVELS COMPLETE! Retry or Back to Build."):"FINISH! Retry or Back to Build."):"Test finished. Retry or Back to Build.");
+            Workshop.Session.Notify(success?(Settings.Campaign?(HasNextCourse?$"LEVEL {SandboxCourseCatalog.Number(CurrentCourse)} COMPLETE! Next Level is ready.":CurrentCourse==SandboxCourseId.FactoryLevel4?"ALL LEVELS COMPLETE! Retry or Back to Build.":$"LEVEL {SandboxCourseCatalog.Number(CurrentCourse)} COMPLETE!"):"FINISH! Retry or Back to Build."):"Test finished. Retry or Back to Build.");
         }
         public bool TryReturn()
         {
             if(IsBuilding || !CanSwitchMode) return false;
+            if(Feedback) Feedback.Clear();
+            if(Audio) Audio.StopAll();
             State=DownhillState.Transition; RestoreClock(); FreezeSimulation(); Presentation.SetCountdown("");
+            if(FactoryLevel) FactoryLevel.ResetPuzzles(false);
             if(simulationRoot) simulationRoot.SetActive(false);
             transition=StartCoroutine(ReturnPresentation()); UpdateControls(); return true;
         }
@@ -575,6 +630,7 @@ namespace PhysicalAssembly
                 if(elapsed<Settings.TransitionDuration) yield return null;
             } while(elapsed<Settings.TransitionDuration);
             transition=null; RestoreBuildImmediately(); Workshop.Session.Notify(Settings.DesignerBuilder?DesignerInstructions:BuildInstructions);
+            if(Feedback && Core) Feedback.Emit(SandboxSoundCue.Arrive,Core.MainBody.transform.position,Core);
             var desktop=Workshop.GetComponent<DesktopInputAdapter>();if(Settings.Level3D && desktop && desktop.IsDesktop && desktop.View)desktop.FramePlatform();
         }
         void FreezeSimulation()
@@ -582,15 +638,38 @@ namespace PhysicalAssembly
             if(!SimulationWorld) return;
             foreach(var b in SimulationWorld.Parts.Values.SelectMany(p=>p.Bodies)) { StopBody(b); b.Rigidbody.isKinematic=true; b.Rigidbody.useGravity=false; }
         }
-        public bool TryRetry()
+        public bool TryRetry() => ResetRun(false);
+        bool ResetRun(bool launchArrival)
         {
             if(VictoryInProgress || IsBuilding || State==DownhillState.Transition || !SimulationWorld || testStart==null) return false;
+            // Factory approach rebuilds its native actors via this reset path. Preserve the
+            // pending arrival until BeginCountdown; an explicit Retry still cancels it.
+            if(Feedback && !launchArrival) Feedback.Clear();
+            if(Audio) Audio.StopAll();
+            if(FactoryLevel) {
+                FactoryLevel.ResetPuzzles(false);
+                foreach(var drill in simulationRoot.GetComponentsInChildren<SandboxDrill>()) drill.ResetSample();
+                foreach(var burst in simulationRoot.GetComponents<SandboxDrillBurst>()) Destroy(burst);
+            }
             if(Run3D)Run3D.ResetVehicle();
             if(Run25D)Run25D.ResetVehicle();
-            RestoreClock(); FreezeSimulation(); Restore(testStart); SimulationWorld.Collisions.Reapply(); BeginCountdown(); return true;
+            RestoreClock(); FreezeSimulation(); Restore(testStart);
+            if(FactoryLevel) {
+                // Recreate native actors at the launch pose, including joint reference frames and contact caches.
+                // The first transfer and subsequent retries must start from the same physical state.
+                simulationRoot.SetActive(false); simulationRoot.SetActive(true); Restore(testStart);
+            }
+            SimulationWorld.Collisions.Reapply(); BeginCountdown();
+            // Retry cleared the feedback above, so mark the car's return to the start like the first launch's arrival.
+            if(!launchArrival && Feedback && SimulationCore) Feedback.Emit(SandboxSoundCue.Arrive,SimulationCore.MainBody.transform.position,SimulationCore);
+            return true;
         }
         public void RestoreBuildImmediately()
         {
+            if(Feedback) Feedback.Clear();
+            if(Audio) Audio.StopAll();
+            bool wasTesting=!IsBuilding;
+            if(Workshop && Workshop.World) Workshop.World.CancelAlignments();
             if(transition!=null) { StopCoroutine(transition); transition=null; }
             FinishVictoryReturn(false);
             RestoreClock(); ClearSimulation();
@@ -598,16 +677,21 @@ namespace PhysicalAssembly
             if(!Workshop || !Presentation) return;
             Workshop.World.ReleaseAll();
             Presentation.SetCoursePosition(Presentation.BuildPosition);
+            if(FactoryLevel) FactoryLevel.ResetPuzzles(false);
             foreach(var p in kit) if(p) p.gameObject.SetActive(!Settings.DesignerBuilder || DesignerPartAvailable(p.Kind));
             Restore(saved); saved.Clear(); Workshop.World.EditingEnabled=true; State=DownhillState.Build;
             TopologyChanged(); Workshop.World.Collisions.Reapply(); Presentation.SetBuilding(true);
             ModeGesture.Reset(true); if(SpawnPreview) SpawnPreview.Refresh(); UpdateControls();
+            if(wasTesting && FactoryLevel) {
+                var desktop=Workshop.GetComponent<DesktopInputAdapter>();
+                if(desktop && desktop.IsDesktop) desktop.FramePlatform();
+            }
         }
         public void Exit()
         {
             if(Workshop.World.IsBusy) return;
             rewardsSuppressed=true;
-            if(PalmMenu) PalmMenu.Close();
+            
             if(Reward) Reward.Cancel();
             Workshop.World.ReleaseAll();CancelRotation();
             RestoreBuildImmediately();
@@ -617,7 +701,7 @@ namespace PhysicalAssembly
         {
             if(!IsBuilding || !CanSwitchMode || Rotating || !Core) return false;
             CompleteBoundaryReturns();
-            if(PalmMenu) PalmMenu.Close();
+            
             foreach(var edge in Workshop.World.Connections.ToArray()) Workshop.World.RemoveConnection(edge.id);
             foreach(var part in kit) Restore(spawns[part]);
             saved.Clear(); returns.Clear(); previouslyHeld.Clear();
@@ -625,12 +709,14 @@ namespace PhysicalAssembly
             Workshop.Session.ClearInput(); Workshop.Session.Select(null);
             if(Settings.DesignerBuilder) Workshop.Session.Selected=null;
             TopologyChanged(); Workshop.World.Collisions.Reapply();
+            BuildStarterCar();
             Presentation.SetCountdown(""); SpawnPreview.Refresh(); UpdateControls();
             Workshop.Session.Notify("Build reset. All parts returned to their starting positions.");
             return true;
         }
         void ClearSimulation()
         {
+            ClearLaunchEffects();
             physicsStartTime=0; countdownNumber=0; testStart=null;
             if(SimulationWorld) foreach(var p in SimulationWorld.Parts.Values.ToArray()) SimulationWorld.UnregisterPart(p);
             if(simulationRoot) { simulationRoot.SetActive(false); Destroy(simulationRoot); }
@@ -638,6 +724,10 @@ namespace PhysicalAssembly
         }
         void OnDisable()
         {
+            if(Feedback) Feedback.Clear();
+            if(Audio) Audio.StopAll();
+            if(Workshop && Workshop.World) Workshop.World.CancelAlignments();
+            StopSoulStream();
             CompleteBoundaryReturns();
             if(Workshop && Workshop.World) Workshop.World.ReleaseAll();
             CancelRotation(); ModeGesture.Reset(true);

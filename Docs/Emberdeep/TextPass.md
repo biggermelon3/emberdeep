@@ -51,7 +51,7 @@ For the owner's review. The voice rules and glossary are in `LoopSpec.md` §13. 
 
 | Stage | Teaches | en before | en after | zh-Hans before → after | Why |
 |---|---|---|---|---|---|
-| 1 | palm water, sheep | PALM RESCUE | SHEEP MEADOW | 掌心救援 → 牧羊草甸 | Level names are places. A small grove with sheep. |
+| 1 | palm water, sheep | PALM RESCUE | SHEEP MEADOW | 掌心救援 → 牧羊草甸 | Level names are places. A small grove with sheep. Renamed CLOVER MEADOW 三叶草甸 on 2026-12-06 (below). |
 | 2 | the pump | FIRST RESPONSE | WELL HOLLOW | 初次出动 → 老井坳 | "First response" is jargon; a well fits the pump level. |
 | 3 | towers, Plan | PARK PATROL | TOWER HILL | 公园巡护 → 水塔岗 | Names the new piece's home. |
 | 4 | wind | THE GROVE | WINDY RIDGE | 林间营救 → 大风岭 | Says wind at a glance. |
@@ -217,3 +217,16 @@ font), and the zh check finds no English word on any of them.
 | Tip title | TOWER | 水塔 | Existing row. |
 | Tip line 1 | Pick it up and set it near a fire. | 拿起它，放在火附近。 | How to place it. |
 | Tip line 2 | It rains once when fire gets close. | 火一靠近，它就会喷淋一次。 | What it does. 喷淋 matches the other tower rows. |
+
+## Added later: level names without "sheep" (2026-12-06)
+
+The levels mix six animals since 2026-12-05 (the animals pass), so the two names that said "sheep" became places with
+no animal in them. The ids stay (`sheep-meadow`, `sheepfold`: the campaign save keys on them), and so does each level's
+animal mix (it seeds from the id, `FireRun.AnimalSeed`).
+
+| Stage | Teaches | en before | en after | zh-Hans before → after | Why |
+|---|---|---|---|---|---|
+| 1 | palm water | SHEEP MEADOW | CLOVER MEADOW | 牧羊草甸 → 三叶草甸 | A meadow still; clover is what grows there. |
+| 8 | the fan on a flock | SHEEPFOLD | FERN SLOPE | 羊圈坡 → 蕨坡 | A fold is a sheep pen; a slope of ferns is a place. 坡 matches HAYFIELD 干草坡. |
+
+New hanzi 三 叶 蕨: ZCOOL XiaoWei recut (`build_fonts.py`'s XiaoWei step).

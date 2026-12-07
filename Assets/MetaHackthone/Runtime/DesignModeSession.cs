@@ -2,17 +2,21 @@ using UnityEngine;
 
 namespace PhysicalAssembly
 {
-    public enum DesignLevelId { GravityGarage, WaterfallValley }
+    // IDs are serialized in authored scenes; display order is independent.
+    public enum DesignLevelId { GravityGarage=0, WaterfallValley=1, BeautifulCorner=2, FactoryFinalRun=3, DrillDropBridge=4 }
     public static class DesignLevelCatalog
     {
-        public const string Level1Title="Level 1 - Gravity Garage";
-        public const string Level2Title="Level 2 - Waterfall Valley";
+        public const string Level1Title="Level 1 - Beautiful Corner";
+        public const string Level2Title="Level 2 - Crab Bridge";
+        public const string Level3Title="Level 3 - Wheel Size Challenge";
+        public const string Level4Title="Level 5 - Factory Final Run";
         public static readonly System.Collections.Generic.IReadOnlyList<DesignLevelId> Levels=
-            System.Array.AsReadOnly(new[]{DesignLevelId.GravityGarage,DesignLevelId.WaterfallValley});
-        public static string Title(DesignLevelId level) => level==DesignLevelId.GravityGarage?Level1Title:Level2Title;
-        public static bool IsValid(DesignLevelId level) => level==DesignLevelId.GravityGarage || level==DesignLevelId.WaterfallValley;
-        public static bool PartAvailable(DesignLevelId level,PartKind kind) => level==DesignLevelId.WaterfallValley ||
-            (kind!=PartKind.DownhillCube && kind!=PartKind.DownhillDrill);
+            System.Array.AsReadOnly(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(SandboxCourseCatalog.Courses,c=>(DesignLevelId)c)));
+        public static string Title(DesignLevelId level) => "Level "+Number(level)+" - "+SandboxCourseCatalog.Title((SandboxCourseId)level);
+        public static int Number(DesignLevelId level) => SandboxCourseCatalog.Number((SandboxCourseId)level);
+        public static bool UsesFactory(DesignLevelId level) => IsValid(level);
+        public static bool IsValid(DesignLevelId level) => System.Linq.Enumerable.Contains(Levels,level);
+        public static bool PartAvailable(DesignLevelId level,PartKind kind) => SandboxCourseCatalog.PartAvailable((SandboxCourseId)level,kind);
     }
     // Play-session state only. Player builds always use the normal game flow.
     public static class DesignModeSession
@@ -37,7 +41,7 @@ namespace PhysicalAssembly
         }
         public static void ClearTrackEditRequest() => UnityEditor.SessionState.EraseBool(TrackEditKey);
         public static bool HasQueuedEditorLaunch => UnityEditor.SessionState.GetBool(LaunchKey,false);
-        public static void QueueEditorLaunch(DesignLevelId level=DesignLevelId.GravityGarage)
+        public static void QueueEditorLaunch(DesignLevelId level=DesignLevelId.BeautifulCorner)
         {
             UnityEditor.SessionState.SetBool(LaunchKey,true);
             UnityEditor.SessionState.SetInt(LevelKey,(int)level);
@@ -60,6 +64,7 @@ namespace PhysicalAssembly
             SelectedLevel=DesignLevelId.GravityGarage;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             Enabled=enabled;
+            if(enabled) SelectedLevel=DesignLevelId.BeautifulCorner;
 #else
             Enabled=false;
 #endif

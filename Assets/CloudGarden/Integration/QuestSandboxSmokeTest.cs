@@ -85,7 +85,7 @@ namespace CloudGarden.Integration
             while((nav.IsTransitioning || !nav.DownhillWorkshop) && Time.realtimeSinceStartup<deadline) yield return null;
             Require(nav.DownhillWorkshop,"Sandbox missing");
             var level=nav.DownhillWorkshop.Downhill; yield return new WaitForSecondsRealtime(2);
-            Require(level.Course.SandboxPolish && level.PalmMenu && !level.PalmMenu.IsOpen,"Palm menu must start hidden");
+            Require(level.Course.SandboxPolish && level.Presentation.Interface.LeftPanel.gameObject.activeInHierarchy,"Fixed menu must start visible");
             Require(level.TryResetBuild(),"Reset failed"); yield return null;
             Require(SandboxPartHighlights.Draws.Count>0,"No loose outlines registered");
             Stage("Polish-build"); Debug.Log(Prefix+"POLISH_READY");

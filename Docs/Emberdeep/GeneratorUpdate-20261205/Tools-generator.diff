@@ -1,0 +1,504 @@
+--- Tools/BuildEmberdeepArtV4.py
++++ Tools/BuildEmberdeepArtV4.py (new)
+@@ -9,4 +9,9 @@
+ All dimensions are Unity-style (X right, Y up, Z depth). Forest props are in forest
+ units (the diorama is scaled by 0.08 at runtime); station props are in real metres.
++
++Closed and grounded (2026-12-05): boulders lie on a flat bed just below the ground with moss
++grown from their own surface; mushrooms, flower stems, lanterns, log ends and window bars are
++closed meshes; the camp island's and the fireground plinth's walls have no open seams. Also runs
++on Blender 4.0, see the compatibility notes above the build section.
+ """
+ import bpy, math, random, json, sys, re
+@@ -87,4 +92,16 @@
+     g(group).add(verts, faces, mat)
+ 
++def mesh_parts(group, verts, parts):
++    """One shared vertex set, several (faces, material) parts: a closed shell that changes colour."""
++    flip = False
++    if len(XF) > 1:
++        m = XF[-1]; verts = [m @ Vector(p) for p in verts]; flip = m.determinant() < 0
++    b = g(group); off = len(b.v); b.v.extend([tuple(p) for p in verts])
++    for faces, mat in parts:
++        if mat not in b.materials: b.materials.append(mat)
++        idx = b.materials.index(mat)
++        if flip: faces = [tuple(reversed(f)) for f in faces]
++        b.f.extend([tuple(off + i for i in f) for f in faces]); b.mi.extend([idx] * len(faces))
++
+ # ---------------------------------------------------------------- rounded primitives
+ def _icosphere(level):
+@@ -115,9 +132,9 @@
+     mesh(group, out, f, mat)
+ 
+-def tube(group, points, radii, mat, sides=8, cap=True):
+-    """Smooth swept tube through points; radii is one value or one per point."""
++def tube_rings(points, radii, sides=8):
++    """The rings tube() sweeps: (points, one radius per point, one ring of vertices per point)."""
+     pts = [Vector(p) for p in points]
+     if not isinstance(radii, (list, tuple)): radii = [radii] * len(pts)
+-    verts = []; faces = []; ref = Vector((0, 1, 0))
++    rings = []; ref = Vector((0, 1, 0))
+     for i, p in enumerate(pts):
+         d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+@@ -126,6 +143,14 @@
+         side.normalize(); up = side.cross(d).normalized(); ref = up
+         rx, ry = radii[i] if isinstance(radii[i], (list, tuple)) else (radii[i], radii[i])
++        ring = []
+         for k in range(sides):
+-            a = k * math.tau / sides; verts.append(p + rx * math.cos(a) * side + ry * math.sin(a) * up)
++            a = k * math.tau / sides; ring.append(p + rx * math.cos(a) * side + ry * math.sin(a) * up)
++        rings.append(ring)
++    return pts, radii, rings
++
++def tube(group, points, radii, mat, sides=8, cap=True):
++    """Smooth swept tube through points; radii is one value or one per point."""
++    pts, radii, rings = tube_rings(points, radii, sides)
++    verts = [v for ring in rings for v in ring]; faces = []
+     for i in range(len(pts) - 1):
+         for k in range(sides):
+@@ -160,4 +185,24 @@
+             elif len(a) > 1: faces.append((a[k], b[k], b[k2], a[k2]))
+     mesh(group, verts, faces, mat)
++
++def lathe_parts(group, center, profile, seg_mats, sides=16):
++    """lathe() with one material per profile segment, all on one welded shell."""
++    c = Vector(center); verts = []; rings = []
++    for r, y in profile:
++        if r <= 1e-6: verts.append(c + Vector((0, y, 0))); rings.append([len(verts) - 1])
++        else:
++            ring = []
++            for k in range(sides):
++                a = k * math.tau / sides; verts.append(c + Vector((math.cos(a) * r, y, math.sin(a) * r))); ring.append(len(verts) - 1)
++            rings.append(ring)
++    parts = {}
++    for j in range(len(rings) - 1):
++        a, b = rings[j], rings[j + 1]; faces = parts.setdefault(seg_mats[j], [])
++        for k in range(sides):
++            k2 = (k + 1) % sides
++            if len(a) == 1: faces.append((a[0], b[k], b[k2]))
++            elif len(b) == 1: faces.append((a[k], b[0], a[k2]))
++            else: faces.append((a[k], b[k], b[k2], a[k2]))
++    mesh_parts(group, verts, [(f, m) for m, f in parts.items()])
+ 
+ def rbox(group, center, size, mat, bevel=.2, yaw=0, tilt=0):
+@@ -212,5 +257,6 @@
+     rng = random.Random(seed); p = Vector(pos); h = scale * (.16 + rng.random() * .07); lean = Vector((rng.uniform(-.03, .03), 0, rng.uniform(-.03, .03))) * scale
+     top = p + Vector((0, h, 0)) + lean
+-    tube(group, [p, p + Vector((0, h * .5, 0)) + lean * .3, top], scale * .008, 'Fern', 4, cap=False)
++    # Capped stem: it ends just under the soil and inside the flower head.
++    tube(group, [p, p + Vector((0, h * .5, 0)) + lean * .3, top], scale * .008, 'Fern', 4)
+     for k in range(5):
+         a = k * math.tau / 5 + seed; out = Vector((math.cos(a), .25, math.sin(a))) * scale * .055
+@@ -220,9 +266,12 @@
+ 
+ def mushroom(group, pos, scale=1, seed=0):
+-    p = Vector(pos)
+-    lathe(group, p, [(.022 * scale, 0), (.016 * scale, .05 * scale), (.014 * scale, .10 * scale)], 'Cream', 7)
+-    lathe(group, p + Vector((0, .095 * scale, 0)), [(.066 * scale, 0), (.060 * scale, .022 * scale), (.036 * scale, .05 * scale), (0, .062 * scale)], 'Mushroom', 9)
++    p = Vector(pos); s = scale
++    # Closed stem from just under the soil up into the cap; one closed cap, cream gills under an
++    # orange dome; the three spots sit half out of the dome.
++    lathe(group, p, [(0, -.006 * s), (.022 * s, 0), (.016 * s, .05 * s), (.014 * s, .10 * s), (.011 * s, .125 * s), (0, .132 * s)], 'Cream', 7)
++    lathe_parts(group, p + Vector((0, .095 * s, 0)), [(0, .016 * s), (.034 * s, .010 * s), (.066 * s, 0), (.060 * s, .022 * s), (.036 * s, .05 * s), (0, .062 * s)],
++                ['Cream', 'Cream', 'Mushroom', 'Mushroom', 'Mushroom'], 9)
+     for k in range(3):
+-        a = k * 2.1 + seed; blob(group, p + Vector((math.cos(a) * .034 * scale, .13 * scale, math.sin(a) * .034 * scale)), (.02 * scale,) * 3, 'Cream', k, 0, 0)
++        a = k * 2.1 + seed; blob(group, p + Vector((math.cos(a) * .034 * s, .144 * s, math.sin(a) * .034 * s)), (.02 * s,) * 3, 'Cream', k, 0, 0)
+ 
+ def fern(group, pos, scale=1, seed=0, mat='Fern'):
+@@ -239,7 +288,33 @@
+         tube(group, pts, [scale * .008 * (1 - k / 9) for k in range(7)], 'LeafLight', 4)
+ 
+-def stone(group, pos, size, seed=0, mat='Stone', moss=True):
+-    blob(group, (pos[0], pos[1] + size[1] * .42, pos[2]), size, mat, seed, 1, .30, .45)
+-    if moss: blob(group if current == 'EDV2_Terrain' else 'Moss', (pos[0], pos[1] + size[1] * .80, pos[2]), (size[0] * .72, size[1] * .34, size[2] * .70), 'Moss', seed + 5, 1, .25, .2)
++def boulder(group, pos, size, mat, seed=0, lump=.30, base=.45, depth=None):
++    """Lumpy rock on a flat bed: its whole lower cap is pressed flat and the bed sits `depth` below
++    pos (default 5 % of the height, at least 8 mm), so no edge of the underside shows.
++    Returns what moss_cover() needs."""
++    v, f = SPHERES[1]; s = Vector(size) * .5; off = Vector((seed * 1.37, seed * .73, seed * 2.11))
++    qs = []
++    for p in v:
++        q = p * (1 + lump * noise.noise(p * 1.7 + off))
++        if p.y < -.4: q.y = -base
++        elif q.y < -base: q.y = -base - (q.y + base) * .12
++        qs.append(q)
++    c = Vector((pos[0], pos[1] + base * s.y - (max(.05 * size[1], .008) if depth is None else depth), pos[2]))
++    mesh(group, [c + Vector((q.x * s.x, q.y * s.y, q.z * s.z)) for q in qs], f, mat)
++    return c, qs, s, off
++
++def moss_cover(group, c, qs, s, off):
++    """Moss grown from a boulder's own surface: a thin shell over its top, tucked inside the stone
++    everywhere else, so it is one closed mesh whose edge runs along the rock and never floats."""
++    v, f = SPHERES[1]; mv = []
++    for p, q in zip(v, qs):
++        cover = p.y + .2 * noise.noise(p * 2.3 + off + Vector((5, 5, 5))) > .40
++        k = 1.13 + .04 * noise.noise(p * 4.1 + off) if cover else .72
++        mv.append(c + Vector((q.x * s.x * k, q.y * s.y * k, q.z * s.z * k)))
++    mesh(group, mv, f, 'Moss')
++
++def stone(group, pos, size, seed=0, mat='Stone', moss=True, depth=None):
++    c, qs, s, off = boulder(group, pos, size, mat, seed, depth=depth)
++    # On the terrain a boulder's moss stays in the boulder's own mesh (hidden and moved with it on the board).
++    if moss: moss_cover(group if current == 'EDV2_Terrain' else 'Moss', c, qs, s, off)
+ 
+ # ---------------------------------------------------------------- forest assets
+@@ -268,5 +343,5 @@
+     for k in range(sides): faces.append((k, (k + 1) % sides, under))
+     mesh('Canopy', verts, faces, 'CedarLight' if tier % 2 else 'Cedar')
+-lathe('Canopy', (.02, 1.80, 0), [(.115, 0), (.065, .15), (0, .32)], 'CedarLight', 8)
++lathe('Canopy', (.02, 1.80, 0), [(0, .02), (.115, 0), (.065, .15), (0, .32)], 'CedarLight', 8)  # tip cone, closed underneath
+ 
+ asset('EDV2_Broadleaf', ao=.5)
+@@ -283,20 +358,24 @@
+ asset('EDV2_Rock', ao=.5)
+ stone('Stone', (0, 0, 0), (.64, .44, .52), 3, 'Slate')
+-blob('Stone', (.24, .09, .16), (.26, .18, .24), 'Stone', 9, 1, .3, .4)
++boulder('Stone', (.24, 0, .16), (.26, .18, .24), 'Stone', 9, .3, .4, max(.05 * .44, .008))  # on the main stone's bed
+ 
+ asset('EDV2_Log', ao=.5)
+ pts = [(-.40 + i * .08, .125 + .008 * math.sin(i * 1.3), .012 * math.sin(i * .9)) for i in range(11)]
+-tube('Bark', pts, [.118 + .012 * math.sin(i * 2.1) for i in range(11)], 'Bark', 12, cap=False)
+-for side in [-1, 1]:
+-    x = side * .40
+-    for r0, r1, m in [(.118, .095, 'BarkLight'), (.095, .062, 'WoodLight'), (.062, .030, 'BarkLight'), (.030, 0, 'WoodLight')]:
+-        verts = []; n = 12
+-        for r in [r0, r1]:
+-            for k in range(n):
+-                a = k * math.tau / n; verts.append((x + side * .004, .125 + math.cos(a) * r, math.sin(a) * r) if r > 0 else (x + side * .004, .125, 0))
+-        faces = [(k, (k + 1) % n, n + (k + 1) % n, n + k) if side == 1 else (k, n + k, n + (k + 1) % n, (k + 1) % n) for k in range(n)]
++log_radii = [.118 + .012 * math.sin(i * 2.1) for i in range(11)]
++tube('Bark', pts, log_radii, 'Bark', 12, cap=False)
++# End grain: growth rings cut from the bark's own end ring, so each end is sealed edge to edge
++# (flat discs used to sit 4 mm off the bark and could be narrower than it).
++_, _, log_rings = tube_rings(pts, log_radii, 12)
++for ring, end, nxt in [(log_rings[0], Vector(pts[0]), Vector(pts[1])), (log_rings[-1], Vector(pts[-1]), Vector(pts[-2]))]:
++    out = (end - nxt).normalized(); n = len(ring)
++    def grain(t): return [v.copy() for v in ring] if t == 1 else [end + out * .004 + (v - end) * t for v in ring] if t > 0 else [end + out * .004]
++    for t0, t1, m in [(1, .805, 'BarkLight'), (.805, .525, 'WoodLight'), (.525, .254, 'BarkLight'), (.254, 0, 'WoodLight')]:
++        verts = grain(t0) + grain(t1)
++        faces = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)] if t1 > 0 else [(k, (k + 1) % n, n) for k in range(n)]
++        if (verts[faces[0][1]] - verts[faces[0][0]]).cross(verts[faces[0][2]] - verts[faces[0][0]]).dot(out) < 0: faces = [tuple(reversed(f)) for f in faces]
+         mesh('Endgrain', verts, faces, m)
+ tube('Bark', [(.10, .21, .02), (.14, .30, .06), (.17, .36, .11)], [.034, .026, .016], 'Bark', 6)
+-for i in range(5): blob('Moss', (-.30 + i * .14, .245, .01 * math.sin(i)), (.17, .05, .13), 'Moss', 40 + i, 1, .3, .1)
++# Moss pads bedded into the bark: their sides dip below the curved top instead of hovering over it.
++for i in range(5): blob('Moss', (-.30 + i * .14, .215, .01 * math.sin(i)), (.17, .07, .13), 'Moss', 40 + i, 1, .3)
+ mushroom('Moss', (.30, .23, .03), .7, 2)
+ 
+@@ -317,10 +396,46 @@
+ soil = [ring(.985, -.11, .03), ring(.975, -.30), ring(.99, -.46)]
+ band('Soil', soil[0], soil[1], 'Soil'); band('Soil', soil[1], soil[2], 'Soil')
++# The lip's underside (r 1.018) and the soil (r .985), and the soil's foot (r .99) and the slate
++# ledge (r 1.01), meet at one height without touching: these two bands close those ring slits.
++# The first is part of the lip (Moss), so every plinth part keeps its bounds (EmberdeepRimHud.MeasurePlinth).
++band('Moss', lip[2], soil[0], 'Soil')
+ base = [ring(1.01, -.46), ring(1.035, -.60), ring(.97, -.74)]
+-band('Slate', base[0], base[1], 'Slate'); band('Slate', base[1], base[2], 'Slate')
++band('Slate', base[0], base[1], 'Slate'); band('Slate', base[1], base[2], 'Slate'); band('Slate', soil[2], base[0], 'Slate')
+ under = ring(.97, -.74); mesh('Slate', under + [(0, -.78, 6)], [(i, (i + 1) % N, N) for i in range(N)], 'Slate')
++def island_spot(pos, size, seed, toward, margin=.05):
++    """pos moved toward `toward` (x, z) in small steps until a boulder of this size and seed has its
++    whole footprint on the plinth top (the outline pulled in by margin) instead of over the lip."""
++    v, f = SPHERES[1]; s = Vector(size) * .5; off = Vector((seed * 1.37, seed * .73, seed * 2.11))
++    qs = [p * (1 + .30 * noise.noise(p * 1.7 + off)) for p in v]
++    k = 1 - margin / 5.3; pts = [(x * k, 6 + (z - 6) * k) for x, z in outline]
++    def inside(px, pz):
++        hit = False
++        for a in range(len(pts)):
++            x1, z1 = pts[a]; x2, z2 = pts[(a + 1) % len(pts)]
++            if (z1 > pz) != (z2 > pz) and px < x1 + (pz - z1) * (x2 - x1) / (z2 - z1): hit = not hit
++        return hit
++    x, y, z = pos
++    for _ in range(80):
++        if all(inside(x + q.x * s.x, z + q.z * s.z) for q in qs): break
++        x += (toward[0] - x) * .01; z += (toward[1] - z) * .01
++    return (x, y, z)
+ for i in range(0, N, 2):
+     x, z = outline[i]; blob('Slate', (x * 1.0, -.56 - .05 * math.sin(i), 6 + (z - 6) * 1.0), (.62, .36, .5), 'Slate' if i % 4 else 'Stone', 300 + i, 1, .3)
+-# Meadow top: concentric rings so baked shading and tone can vary across the lawn.
++# Meadow top: concentric rings so baked shading and tone can vary across the lawn. The creek is a
++# trough cut into the lawn that ends inside the island (it used to run off both sides through the
++# lip): its rim, x -CX..CX along z 1.58 and 2.62 and down the two ends, is shared point for point
++# with the lawn around it, and the lawn's outer edge is the outline itself, so lawn, lip and creek
++# are one sheet.
++CX = 4.0; CB = CX - .16; CREEK = (1.58, 2.62); CREEK_BED = (1.74, 2.46); CREEK_DEPTH = -.06
++rim_x = [-CX + k * .4 for k in range(int(round(2 * CX / .4)) + 1)]; bed_x = [max(-CB, min(CB, x)) for x in rim_x]
++rim_z = [CREEK[0] + m * (CREEK[1] - CREEK[0]) / 4 for m in range(4)] + [CREEK[1]]; bed_z = [CREEK_BED[0] + m * (CREEK_BED[1] - CREEK_BED[0]) / 4 for m in range(4)] + [CREEK_BED[1]]
++LAWN_FACING = [None]
++def facing(verts, f):
++    """Newell normal's y component of face f."""
++    return sum((verts[f[k]][2] - verts[f[(k + 1) % len(f)]][2]) * (verts[f[k]][0] + verts[f[(k + 1) % len(f)]][0]) for k in range(len(f)))
++def turned(verts, faces):
++    """Faces turned to the first lawn's facing, so every top sheet meets its neighbours edge to edge."""
++    if LAWN_FACING[0] is None: LAWN_FACING[0] = 1 if facing(verts, faces[0]) > 0 else -1
++    return [f if facing(verts, f) * LAWN_FACING[0] > 0 else tuple(reversed(f)) for f in faces]
+ def bank(limit, front):
+     clipped = []
+@@ -328,38 +443,57 @@
+         b = outline[(i + 1) % N]; ia = (a[1] <= limit) if front else (a[1] >= limit); ib = (b[1] <= limit) if front else (b[1] >= limit)
+         if ia: clipped.append(a)
+-        if ia != ib: t = (limit - a[1]) / (b[1] - a[1]); clipped.append((a[0] + (b[0] - a[0]) * t, limit))
++        # Leaving this lawn: along the creek's rim to the far side, instead of straight across the island.
++        if ia and not ib: clipped += [(x, limit) for x in sorted(rim_x, reverse=a[0] > 0)]
+     cx = sum(p[0] for p in clipped) / len(clipped); cz = sum(p[1] for p in clipped) / len(clipped); n = len(clipped); scales = [1, .93, .78, .52, .26]
+     verts = [(cx + (x - cx) * s, 0, cz + (z - cz) * s) for s in scales for x, z in clipped] + [(cx, 0, cz)]
+     faces = [(r * n + i, (r + 1) * n + i, (r + 1) * n + (i + 1) % n, r * n + (i + 1) % n) for r in range(len(scales) - 1) for i in range(n)]
+     faces += [((len(scales) - 1) * n + i, len(verts) - 1, (len(scales) - 1) * n + (i + 1) % n) for i in range(n)]
+-    mesh('Moss', verts, faces, 'Moss')
++    mesh('Moss', verts, turned(verts, faces), 'Moss')
+ bank(1.58, True); bank(2.62, False)
+-# Sloped creek banks and a pebbled bed under the water sheet.
+-for edge, side in [(1.58, -1), (2.62, 1)]:
+-    verts = []; n = 26
+-    for i in range(n + 1):
+-        x = -5.2 + i * .4; w = 1 if abs(x) < 5.0 else 0
+-        verts += [(x, 0, edge), (x, -.055 * w, edge - side * .16)]
+-    mesh('Moss', verts, [(i * 2, i * 2 + 1, i * 2 + 3, i * 2 + 2) if side < 0 else (i * 2, i * 2 + 2, i * 2 + 3, i * 2 + 1) for i in range(n)], 'Soil')
+-mesh('Moss', [(-5.25, -.06, 1.70), (5.25, -.06, 1.70), (5.25, -.06, 2.50), (-5.25, -.06, 2.50)], [(0, 3, 2, 1)], 'Path')
+-rng = random.Random(7)
++# The lawn beside each end of the creek, from the lip in to the end bank.
++from mathutils.geometry import tessellate_polygon
++for side in [1, -1]:
++    gap = [i for i, (x, z) in enumerate(outline) if CREEK[0] < z < CREEK[1] and x * side > 0]
++    ring_i = [(gap[0] - 1) % N] + gap + [(gap[-1] + 1) % N]
++    pts = [outline[i] for i in ring_i]
++    pts += [(side * CX, z) for z in (rim_z if pts[-1][1] < CREEK[0] + .01 else rim_z[::-1])]
++    verts = [(x, 0, z) for x, z in pts]
++    mesh('Moss', verts, turned(verts, [tuple(t) for t in tessellate_polygon([[(x, z) for x, z in pts]])]), 'Moss')
++# The trough: two long banks, two end banks and the bed, sharing their edges.
++verts = []
++def row(points): start = len(verts); verts.extend(points); return list(range(start, start + len(points)))
++def quads(a, b): return [(a[k], a[k + 1], b[k + 1], b[k]) for k in range(len(a) - 1)]
++slopes = (quads(row([(x, 0, CREEK[0]) for x in rim_x]), row([(x, CREEK_DEPTH, CREEK_BED[0]) for x in bed_x]))
++          + quads(row([(x, 0, CREEK[1]) for x in rim_x]), row([(x, CREEK_DEPTH, CREEK_BED[1]) for x in bed_x]))
++          + quads(row([(CX, 0, z) for z in rim_z]), row([(CB, CREEK_DEPTH, z) for z in bed_z]))
++          + quads(row([(-CX, 0, z) for z in rim_z]), row([(-CB, CREEK_DEPTH, z) for z in bed_z])))
++bed_rows = [row([(x, CREEK_DEPTH, z) for x in bed_x]) for z in bed_z]
++bed = [f for m in range(len(bed_rows) - 1) for f in quads(bed_rows[m], bed_rows[m + 1])]
++mesh_parts('Moss', verts, [(turned(verts, slopes), 'Soil'), (turned(verts, bed), 'Path')])
++# Pebbles on the bed, spread along the shorter creek (same draws and order: the lawn tufts after them
++# and the meshes' material slots stay as they were).
++rng = random.Random(7); squeeze = (CB - .15) / 5.0
+ for i in range(26):
+-    x = -4.9 + i * .38 + rng.uniform(-.08, .08); z = 2.1 + rng.uniform(-.28, .28)
++    x = (-4.9 + i * .38 + rng.uniform(-.08, .08)) * squeeze; z = 2.1 + rng.uniform(-.28, .28)
+     blob('BorderRocks', (x, -.045, z), (rng.uniform(.10, .2), .05, rng.uniform(.09, .17)), 'Stone' if i % 3 else 'Slate', 500 + i, 0, .2)
+-mesh('CreekSurface', [(-5.22, .0, 1.62), (5.22, .0, 1.62), (5.22, .0, 2.58), (-5.22, .0, 2.58)], [(0, 3, 2, 1)], 'CreekWater')
++# The water sheet: its edges tuck under the four banks.
++mesh('CreekSurface', [(-CB - .12, .0, 1.62), (CB + .12, .0, 1.62), (CB + .12, .0, 2.58), (-CB - .12, .0, 2.58)], [(0, 3, 2, 1)], 'CreekWater')
+ # The water sheet sits just below the lawn so the banks read as real edges.
+ groups['EDV2_Terrain']['CreekSurface'].v = [(x, -.018, z) for x, y, z in groups['EDV2_Terrain']['CreekSurface'].v]
+ for i in range(14):
+-    x = -4.6 + i * .7; z = 2.1 + .22 * math.sin(i * 1.7)
++    x = (-4.6 + i * .7) * squeeze; z = 2.1 + .22 * math.sin(i * 1.7)
+     tube('CreekFoam', [(x, -.012, z), (x + .12, -.012, z + .02), (x + .24, -.012, z - .01)], [.004, .010, .004], 'Foam', 4)
+ # Bank stones hide the hard waterline; a few carry moss.
+ for i in range(15):
+     x = -4.7 + i * .67
+-    stone('BorderRocks', (x + .1 * math.sin(i), -.03, 2.66 + .05 * math.sin(i * 2)), (.34, .22, .26), 600 + i, 'Stone', i % 2 == 0)
+-    stone('BorderRocks', (x + .3, -.03, 1.55 - .04 * math.sin(i * 3)), (.26, .16, .2), 640 + i, 'Slate', False)
++    # Beds sunk to the creek bed's level (y -.06), so the stones stay in the soil down the bank slope;
++    # a stone at the island's side moves in along the bank until it is clear of the lip.
++    bank_back = (x + .1 * math.sin(i), -.03, 2.66 + .05 * math.sin(i * 2)); bank_front = (x + .3, -.03, 1.55 - .04 * math.sin(i * 3))
++    stone('BorderRocks', island_spot(bank_back, (.34, .22, .26), 600 + i, (0, bank_back[2])), (.34, .22, .26), 600 + i, 'Stone', i % 2 == 0, .03)
++    stone('BorderRocks', island_spot(bank_front, (.26, .16, .2), 640 + i, (0, bank_front[2])), (.26, .16, .2), 640 + i, 'Slate', False, .03)
+ # Stepping-stone path in the flat front apron.
+ for i in range(15):
+     x = -4.2 + i * .6; z = 1.02 + math.sin(i * .5) * .14
+-    lathe('Path', (x, 0, z), [(.20, .0), (.22, .012), (.20, .028), (0, .032)], 'Path' if i % 3 else 'Stone', 8, .18, i)
++    lathe('Path', (x, 0, z), [(0, -.004), (.20, .0), (.22, .012), (.20, .028), (0, .032)], 'Path' if i % 3 else 'Stone', 8, .18, i)
+ # Perimeter dressing only: boulders, ferns, grass, flowers and mushrooms follow the
+ # island edge, outside the rescue lanes and clear of the station on the front-left apron.
+@@ -369,5 +503,5 @@
+     if z < 2.95: continue
+     kind = i % 6
+-    if kind == 0: stone('BorderRocks', (x, 0, z), (.44, .32, .42), 700 + i, 'Stone' if i % 12 else 'Slate')
++    if kind == 0: stone('BorderRocks', island_spot((x, 0, z), (.44, .32, .42), 700 + i, (0, 6)), (.44, .32, .42), 700 + i, 'Stone' if i % 12 else 'Slate')
+     elif kind in (1, 4): fern('RimGrowth', (x, 0, z), .95 + .2 * (i % 3), 720 + i)
+     elif kind == 2: grass('RimGrowth', (x, 0, z), 1.3, 740 + i); flower('RimGrowth', edge(i, .89) [0:1] + (0,) + edge(i, .89)[1:2], 1.15, i, 'Petal' if i % 4 else 'PetalPink')
+@@ -391,8 +525,9 @@
+     lamp = p + Vector((-side * .30, .86, 0))
+     tube('Lantern', [lamp + Vector((0, .25, 0)), lamp + Vector((0, .17, 0))], .008, 'Brass', 5)
+-    lathe('Lantern', lamp, [(.085, .145), (.075, .16), (0, .19)], 'Brass', 8)
+-    lathe('LanternGlow', lamp, [(.052, .02), (.068, .08), (.062, .145)], 'WindowGlow', 8)
+-    lathe('Lantern', lamp, [(0, -.015), (.062, .0), (.058, .02)], 'Brass', 8)
+-    stone('BorderRocks', (p.x + side * .10, 0, p.z + .14), (.30, .20, .28), 990 + side, 'Stone', True)
++    # Roof, glass and cup are closed: the roof's underside, both ends of the glass and the cup's top.
++    lathe('Lantern', lamp, [(0, .145), (.085, .145), (.075, .16), (0, .19)], 'Brass', 8)
++    lathe('LanternGlow', lamp, [(0, .02), (.052, .02), (.068, .08), (.062, .145), (0, .145)], 'WindowGlow', 8)
++    lathe('Lantern', lamp, [(0, -.015), (.062, .0), (.058, .02), (0, .02)], 'Brass', 8)
++    stone('BorderRocks', island_spot((p.x + side * .10, 0, p.z + .14), (.30, .20, .28), 990 + side, (0, 6)), (.30, .20, .28), 990 + side, 'Stone', True)
+ 
+ # ---------------------------------------------------------------- station props (real metres)
+@@ -480,4 +615,19 @@
+ exec(compile((ROOT / 'Tools/EmberdeepArtV5Assets.py').read_text(encoding='utf-8'), 'EmberdeepArtV5Assets.py', 'exec'))
+ 
++# ---------------------------------------------------------------- Blender 4.0 compatibility
++# The kit is authored on Blender 4.3. On 4.0 (no Mesh.set_sharp_from_angle) auto smooth gives the
++# same split normals. An FBX object's material slots follow the order the exporter first meets
++# the materials while walking the objects; 4.3 walks them by name, 4.0 in creation order, and
++# Unity's prefab material overrides are per slot, so on 4.0 the exporter is told to walk by name.
++def sharp_from_angle(me, degrees):
++    if hasattr(me, 'set_sharp_from_angle'): me.set_sharp_from_angle(angle=math.radians(degrees))
++    else: me.use_auto_smooth = True; me.auto_smooth_angle = math.radians(degrees)
++if bpy.app.version < (4, 1):
++    import io_scene_fbx.export_fbx_bin as fbx_bin
++    _walk = "    data_materials = {}\n    for ob_obj in objects:\n"
++    _code = Path(fbx_bin.__file__).read_text(encoding='utf-8')
++    if _code.count(_walk) != 1: raise RuntimeError('Unknown FBX exporter: material slot order cannot be kept; use Blender 4.3.')
++    exec(compile(_code.replace(_walk, "    data_materials = {}\n    for ob_obj in sorted(objects, key=lambda o: o.name):\n"), fbx_bin.__file__, 'exec'), fbx_bin.__dict__)
++
+ # ---------------------------------------------------------------- build, bake, export
+ def bake_and_build(name, buffers, col):
+@@ -486,6 +636,9 @@
+     lo = min(v[1] for v in allv); hi = max(v[1] for v in allv)
+     if name != 'EDV2_Terrain' and floor:
+-        for b in buffers.values(): b.v = [(x, y - lo, z) for x, y, z in b.v]
+-        hi -= lo; lo = 0
++        # Set down so the lowest point is y 0, or onto an authored ground height ('ground') so the parts
++        # buried below it (stems, stone beds) stay buried instead of lifting the whole prop.
++        drop = opts.get('ground', lo)
++        for b in buffers.values(): b.v = [(x, y - drop, z) for x, y, z in b.v]
++        hi -= drop; lo -= drop
+     ray = opts.get('ray', max(.12, (hi - lo) * .28))
+     objs = []
+@@ -497,11 +650,14 @@
+         bm = bmesh.new(); bm.from_mesh(me)
+         if opts.get('recalc'): bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+-        # Open sheets that must face the sky regardless of construction winding.
+-        if (name == 'EDV2_Terrain' and semantic in ('Moss', 'CreekSurface')) or semantic == 'Roof':
++        # Open sheets that must face the sky regardless of construction winding: the terrain's water and
++        # its flat meadow and creek sheets near the top. Not the lip curling under the plinth's edge, nor
++        # the closed shingles and roofs (flipping their undersides left them open from below).
++        if name == 'EDV2_Terrain' and semantic in ('Moss', 'CreekSurface'):
+             for face in bm.faces:
+-                if face.normal.z < -.3: face.normal_flip()
++                if face.normal.z < -.3 and (semantic == 'CreekSurface' or (face.normal.z < -.7 and min(v.co.z for v in face.verts) > -.07)):
++                    face.normal_flip()
+         bm.to_mesh(me); bm.free(); me.update()
+         if semantic in opts.get('flat', ()): me.polygons.foreach_set('use_smooth', [False] * len(me.polygons))
+-        else: me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.set_sharp_from_angle(angle=math.radians(50))
++        else: me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); sharp_from_angle(me, 50)
+         me.update()
+         obj = bpy.data.objects.new(semantic, me); col.objects.link(obj); objs.append(obj)
+--- Tools/EmberdeepArtV5Assets.py
++++ Tools/EmberdeepArtV5Assets.py (new)
+@@ -71,13 +71,15 @@
+ 
+ def lantern(group, glow, hook, s=1.0):
+-    """Hanging lantern below `hook`; the glass uses the emissive window material."""
++    """Hanging lantern below `hook`; the glass uses the emissive window material. The cup's top,
++    both ends of the glass and the roof's underside are closed."""
+     t = Vector(hook); body = t + Vector((0, -.205 * s, 0))
++    def lid(y): return [(0, y * s)]
+     tube(group, [t, t + Vector((0, -.04 * s, 0))], .006 * s, 'Brass', 5)
+-    lathe(group, body, [(0, -.012 * s), (.050 * s, 0), (.046 * s, .016 * s)], 'Brass', 8)
+-    lathe(glow, body, [(.040 * s, .016 * s), (.054 * s, .07 * s), (.048 * s, .125 * s)], 'WindowGlow', 8)
+-    lathe(group, body, [(.062 * s, .122 * s), (.050 * s, .142 * s), (0, .170 * s)], 'Brass', 8)
++    lathe(group, body, [(0, -.012 * s), (.050 * s, 0), (.046 * s, .016 * s)] + lid(.016), 'Brass', 8)
++    lathe(glow, body, lid(.016) + [(.040 * s, .016 * s), (.054 * s, .07 * s), (.048 * s, .125 * s)] + lid(.125), 'WindowGlow', 8)
++    lathe(group, body, lid(.122) + [(.062 * s, .122 * s), (.050 * s, .142 * s), (0, .170 * s)], 'Brass', 8)
+     for k in range(4):
+         a = k * math.tau / 4 + .78; d = Vector((math.cos(a), 0, math.sin(a)))
+-        tube(group, [body + d * .047 * s + Vector((0, .016 * s, 0)), body + d * .057 * s + Vector((0, .07 * s, 0)), body + d * .051 * s + Vector((0, .124 * s, 0))], .004 * s, 'Brass', 4, cap=False)
++        tube(group, [body + d * .047 * s + Vector((0, .016 * s, 0)), body + d * .057 * s + Vector((0, .07 * s, 0)), body + d * .051 * s + Vector((0, .124 * s, 0))], .004 * s, 'Brass', 4)
+ 
+ def leaf_pair(group, mat, reach=.05, width=.012, spread=38):
+@@ -159,5 +161,5 @@
+ 
+ # ---------------------------------------------------------------- rescue cabin (forest units)
+-asset('EDV2_Cabin', ao=.55)
++asset('EDV2_Cabin', ao=.55, ground=0)  # stems, the step and stone beds stay below the ground line
+ W = .44; D = .38; FRONT = -D - .058
+ rbox('Body', (0, .42, 0), (W * 2 - .05, .62, D * 2 - .05), 'Bark', .05)
+@@ -193,7 +195,7 @@
+     extrude('Door', ARCH, .04, 'Wood', FRONT + .012, .93)
+     tube('Door', [(x, y, FRONT - .006) for x, y in [ARCH[0]] + ARCH[6:1:-1] + [ARCH[1]]], .017, 'Bark', 6)
+-    for x in [-.045, .045]: tube('Door', [(x, .15, FRONT - .012), (x, .53, FRONT - .012)], .004, 'Bark', 4, cap=False)
++    for x in [-.045, .045]: tube('Door', [(x, .15, FRONT - .012), (x, .53, FRONT - .012)], .004, 'Bark', 4)
+     blob('Hardware', (.078, .34, FRONT - .028), (.03, .03, .03), 'Brass', 2, 1, 0)
+-    lathe('Path', (0, 0, FRONT - .16), [(.19, 0), (.20, .014), (.17, .034), (0, .038)], 'Stone', 9, .16, 3)
++    lathe('Path', (0, 0, FRONT - .16), [(0, -.004), (.19, 0), (.20, .014), (.17, .034), (0, .038)], 'Stone', 9, .16, 3)
+ def window(center, facing):
+     with xf(center, (0, facing, 0)):
+@@ -201,5 +203,5 @@
+         for a, b in [((-.095, -.095), (.095, -.095)), ((.095, -.095), (.095, .095)), ((.095, .095), (-.095, .095)), ((-.095, .095), (-.095, -.095))]:
+             tube('Door', [(a[0], a[1], -.012), (b[0], b[1], -.012)], .014, 'Bark', 5)
+-        tube('Door', [(0, -.085, -.018), (0, .085, -.018)], .007, 'Bark', 4, cap=False); tube('Door', [(-.085, 0, -.018), (.085, 0, -.018)], .007, 'Bark', 4, cap=False)
++        tube('Door', [(0, -.085, -.018), (0, .085, -.018)], .007, 'Bark', 4); tube('Door', [(-.085, 0, -.018), (.085, 0, -.018)], .007, 'Bark', 4)
+         rbox('Door', (0, -.118, -.02), (.23, .028, .05), 'WoodLight', .3)
+ window((-.21, .46, FRONT + .01), 0); window((-W - .05, .46, .02), 90); window((W + .05, .46, -.04), -90)
+@@ -210,5 +212,5 @@
+     t = i / 18 * 4; edge_i = int(t); f = t - edge_i
+     x, z = [(-W + f * 2 * W, -D), (W, -D + f * 2 * D), (W - f * 2 * W, D), (-W, D - f * 2 * D)][edge_i]
+-    blob('Foundation', (x * 1.10, .055, z * 1.12), (.25, .17, .23), 'Stone' if i % 3 else 'Slate', 160 + i, 1, .26, .5)
++    boulder('Foundation', (x * 1.10, 0, z * 1.12), (.25, .17, .23), 'Stone' if i % 3 else 'Slate', 160 + i, .26, .5)  # bedded below the ground (they hovered 1.3 cm)
+ for i, (y, z) in enumerate([(.055, -.10), (.055, .0), (.055, .10), (.135, -.05), (.135, .05), (.21, 0)]):
+     tube('Woodpile', [(W + .13, y, z + .0), (W + .40, y, z + .012 * math.sin(i))], .046, 'BarkLight' if i % 2 else 'Bark', 7)
+@@ -374,6 +376,9 @@
+ soilc = [cring(.99, -.10, .03), cring(.975, -.26), cring(.985, -.40)]
+ cband('Soil', soilc[0], soilc[1], 'Soil'); cband('Soil', soilc[1], soilc[2], 'Soil')
++# The lip's underside (r 1.008) and the soil (r .99), and the soil's foot (r .985) and the slate
++# ledge (r 1.0), meet at one height without touching: these two bands close those ring slits.
++cband('Soil', lipc[2], soilc[0], 'Soil')
+ basec = [cring(1.0, -.40), cring(1.02, -.52), cring(.93, -.66)]
+-cband('Slate', basec[0], basec[1], 'Slate'); cband('Slate', basec[1], basec[2], 'Slate')
++cband('Slate', basec[0], basec[1], 'Slate'); cband('Slate', basec[1], basec[2], 'Slate'); cband('Slate', soilc[2], basec[0], 'Slate')
+ mesh('Slate', cring(.93, -.66) + [(CAMP.x, -.72, CAMP.z)], [(i, (i + 1) % CN, CN) for i in range(CN)], 'Slate')
+ for i in range(0, CN, 2):
+@@ -382,5 +387,5 @@
+ for i in range(6):
+     z = -2.45 + i * .37; x = .10 * math.sin(i * 1.3)
+-    lathe('Path', (x, 0, z), [(.17, 0), (.185, .010), (.165, .024), (0, .028)], 'Path' if i % 2 else 'Stone', 9, .18, i)
++    lathe('Path', (x, 0, z), [(0, -.004), (.17, 0), (.185, .010), (.165, .024), (0, .028)], 'Path' if i % 2 else 'Stone', 9, .18, i)
+ for side in [-1, 1]:
+     for k in range(3):
+@@ -390,9 +395,30 @@
+         tube('Rocks', [Vector((side * .52, .12, .03)) + d * .02, Vector((side * .52, .04, .03)) + d * .07, Vector((side * .52, 0, .03)) + d * .12], [.022, .017, .008], 'Bark', 5)
+ def cedge(i, inset): x, z = camp_outline[i % CN]; return (CAMP.x + (x - CAMP.x) * inset, CAMP.z + (z - CAMP.z) * inset)
++def on_meadow(px, pz, margin):
++    k = 1 - margin / CR; pts = [(CAMP.x + (x - CAMP.x) * k, CAMP.z + (z - CAMP.z) * k) for x, z in camp_outline]; inside = False
++    for a in range(len(pts)):
++        x1, z1 = pts[a]; x2, z2 = pts[(a + 1) % len(pts)]
++        if (z1 > pz) != (z2 > pz) and px < x1 + (pz - z1) * (x2 - x1) / (z2 - z1): inside = not inside
++    return inside
++def rim_boulder_spot(i, size, seed, margin=.02):
++    """Rim boulder at outline slot i, moved in from the usual .93 only as far as it takes for its
++    whole footprint to stand on the meadow (the lip beyond falls away under it). Slot 54 slides
++    along the rim to clear the crate (EmberdeepCamp.CampKit)."""
++    v, f = SPHERES[1]; s = Vector(size) * .5; off = Vector((seed * 1.37, seed * .73, seed * 2.11))
++    qs = [p * (1 + .30 * noise.noise(p * 1.7 + off)) for p in v]; inset = .93
++    t = {54: .35}.get(i, 0)
++    (x0, z0), (x1, z1) = camp_outline[i % CN], camp_outline[(i + 1) % CN]; ex, ez = x0 + (x1 - x0) * t, z0 + (z1 - z0) * t
++    while inset > .7:
++        cx, cz = CAMP.x + (ex - CAMP.x) * inset, CAMP.z + (ez - CAMP.z) * inset
++        if all(on_meadow(cx + q.x * s.x, cz + q.z * s.z, margin) for q in qs): break
++        inset -= .0025
++    return (cx, 0, cz)
+ for i in range(CN):
+     x, z = cedge(i, .93)
+     if z < -1.9 and abs(x) < .7: continue
+     kind = i % 6
+-    if kind == 0: stone('Rocks', (x, 0, z), (.40, .28, .36), 320 + i, 'Stone' if i % 12 else 'Slate')
++    # Slot 36 is where the tent's side meets the rim (EmberdeepCamp.CampKit): no boulder stands on the
++    # meadow there without cutting the canvas, so it takes the grass-and-flower dressing below.
++    if kind == 0 and i != 36: stone('Rocks', rim_boulder_spot(i, (.40, .28, .36), 320 + i), (.40, .28, .36), 320 + i, 'Stone' if i % 12 else 'Slate')
+     elif kind in (1, 4): fern('Growth', (x, 0, z), .95 + .2 * (i % 3), 330 + i)
+     elif kind == 2: grass('Growth', (x, 0, z), 1.25, 340 + i); flower('Growth', cedge(i, .88)[0:1] + (0,) + cedge(i, .88)[1:2], 1.1, i, 'Petal' if i % 4 else 'PetalPink')
+@@ -434,11 +460,12 @@
+ sheet('Canvas', [[(-TW + .03, .014, -TL + .02), (TW - .03, .014, -TL + .02)], [(-TW + .03, .014, TL - .02), (TW - .03, .014, TL - .02)]], 'CanvasDark')
+ tube('Bedroll', [(-.28, .10, .12), (.28, .10, .12)], .095, 'Cedar', 10)
+-for x in [-.16, .16]: tube('Bedroll', [(x - .012, .10, .12), (x + .012, .10, .12)], .099, 'Cream', 10, cap=False)
++for x in [-.16, .16]: tube('Bedroll', [(x - .012, .10, .12), (x + .012, .10, .12)], .099, 'Cream', 10)  # closed straps
+ lantern('Poles', 'Glow', (0, TH + .01, -TL - .14), .8)
+ 
+ asset('EDV2_Campfire', ao=.5, ray=.15)
++# Ring stones and the ember bed lie on the ground on flat beds (the stones used to hover 1.5 cm).
+ for k in range(9):
+-    a = k * math.tau / 9; blob('Stones', (math.cos(a) * .27, .05, math.sin(a) * .27), (.16, .12, .15), 'Stone' if k % 3 else 'Slate', 430 + k, 1, .25, .5)
+-blob('Embers', (0, .03, 0), (.36, .07, .36), 'Ember', 3, 1, .2, .3)
++    a = k * math.tau / 9; boulder('Stones', (math.cos(a) * .27, 0, math.sin(a) * .27), (.16, .12, .15), 'Stone' if k % 3 else 'Slate', 430 + k, .25, .5, 0)
++boulder('Embers', (0, 0, 0), (.36, .07, .36), 'Ember', 3, .2, .3, 0)
+ for k in range(5):
+     a = k * math.tau / 5 + .3; d = Vector((math.cos(a), 0, math.sin(a)))

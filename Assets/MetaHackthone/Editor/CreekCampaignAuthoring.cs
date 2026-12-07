@@ -17,7 +17,6 @@ namespace PhysicalAssembly.Editor
         static Material Mat(string name)=>AssetDatabase.LoadAssetAtPath<Material>(Art+"Materials/"+name+".mat");
         static GameObject Prefab(string name)=>AssetDatabase.LoadAssetAtPath<GameObject>(Art+"Prefabs/"+name+".prefab");
 
-        [MenuItem("MetaHackthone/Sandbox/Align Level 1 pillars")]
         public static void AlignFirstPillars()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Exit Play mode first.");
@@ -60,7 +59,6 @@ namespace PhysicalAssembly.Editor
             }
         }
 
-        [MenuItem("MetaHackthone/Sandbox/Apply Beautiful Corner visuals")]
         public static void Apply()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");

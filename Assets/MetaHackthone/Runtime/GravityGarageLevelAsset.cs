@@ -51,7 +51,7 @@ namespace PhysicalAssembly
             return Mathf.Lerp(low-.08f,low-.34f,Smooth((x-13)/4.35f));
         }
     }
-    [CreateAssetMenu(menuName="MetaHackthone/Gravity Garage 2.5D Level")]
+    [CreateAssetMenu(menuName="MetaHackathon/Gravity Garage 2.5D Level")]
     public sealed class GravityGarageLevelAsset : ScriptableObject
     {
         public int schemaVersion=1;

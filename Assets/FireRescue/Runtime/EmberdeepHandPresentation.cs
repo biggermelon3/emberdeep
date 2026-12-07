@@ -166,6 +166,7 @@ namespace FireRescue
                         neutral[joint]=(bindposes[parent]*bindposes[i].inverse).rotation;
                 }
                 if(fitPalm && bindKnuckles==null)TryCapturePalmFit(bones,bindposes);
+                if(backKnuckles==null)TryCaptureGloveBack(bones,bindposes);
             }
             skins=eligible.ToArray();
             if(FitsPalm)
@@ -195,6 +196,42 @@ namespace FireRescue
             }
             bindThumbBase=(bindposes[wrist]*bindposes[thumb].inverse).GetColumn(3);
             bindKnuckles=knuckles;bindMetacarpals=metacarpals;
+        }
+
+        // The back of the glove, where the hand gem sits (EmberdeepManaCrystal). The SDK mesh skins the whole back of the hand
+        // to the wrist joint alone (no weight on the index, middle and ring metacarpals), so a frame held in the drawn wrist's
+        // space rides that leather exactly, whatever the tracked knuckles do; PICO's palm fit carries it with the palm.
+        // It is the gem's palm frame (DisplayPalm: between the wrist and the middle knuckle, along
+        // EmberdeepManaCrystal.HandAxis) taken once from the mesh's bind skeleton. size: the drawn hand against the mesh's
+        // own size (the SDK's hand scale, PalmScale), 1 as authored.
+        Vector3[] backKnuckles;float backUnit=1;
+        public bool TryGetGloveBack(bool left,out Pose frame,out float size)
+        {
+            frame=default;size=1;
+            var wrist=DisplayJoint(HandJointId.HandWristRoot);
+            if(!wrist || backKnuckles==null)return false;
+            var palmar=left?Constants.LeftPalmar:Constants.RightPalmar;
+            var distal=EmberdeepManaCrystal.HandAxis(Vector3.zero,backKnuckles[0],backKnuckles[1],backKnuckles[2],backKnuckles[3],palmar);
+            if(Vector3.Cross(distal,palmar).sqrMagnitude<1e-12f)return false;
+            frame=new Pose(wrist.TransformPoint(backKnuckles[1]*.5f),wrist.rotation*Quaternion.LookRotation(distal,palmar));
+            size=Mathf.Abs(wrist.lossyScale.x)*backUnit;
+            return Finite(frame.position) && Finite(frame.rotation) && float.IsFinite(size) && size>1e-4f;
+        }
+        // Bind knuckles (index, middle, ring, little) in the wrist bone's space, and the wrist's units per mesh unit (the
+        // mesh is in metres at its authored size).
+        void TryCaptureGloveBack(Transform[] bones,Matrix4x4[] bindposes)
+        {
+            int wrist=Array.IndexOf(bones,joints[(int)HandJointId.HandWristRoot]);
+            if(wrist<0 || wrist>=bindposes.Length || !bones[wrist])return;
+            var knuckles=new Vector3[4];
+            for(int f=0;f<4;f++)
+            {
+                int k=Array.IndexOf(bones,joints[(int)FitKnuckles[f]]);
+                if(k<0 || k>=bindposes.Length || !bones[k])return;
+                knuckles[f]=(bindposes[wrist]*bindposes[k].inverse).GetColumn(3);
+            }
+            float unit=Mathf.Abs(bindposes[wrist].lossyScale.x);
+            backUnit=float.IsFinite(unit) && unit>1e-6f?unit:1;backKnuckles=knuckles;
         }
 
         void FitPalmToKnuckles(bool left)
@@ -262,7 +299,7 @@ namespace FireRescue
             return mesh;
         }
         // Glove panels baked once from the bind pose: R palm leather, G fingertip caps,
-        // B the cream panel on the back of the hand. Alpha 0 marks a baked mesh.
+        // B unused (was the cream panel on the back of the hand). Alpha 0 marks a baked mesh.
         // Returns the source itself when the mesh cannot be read or the skeleton is unexpected.
         public static Mesh BakeGlovePanels(Mesh source,Transform[] bones,int wrist,int middle,bool left)
         {
@@ -279,18 +316,18 @@ namespace FireRescue
             var root=bind[wrist].inverse;Vector3 origin=root.GetColumn(3),knuckle=bind[middle].inverse.GetColumn(3);
             var distal=knuckle-origin;float length=distal.magnitude;if(length<.01f)return source;distal/=length;
             var palmar=root.rotation*(left?Constants.LeftPalmar:Constants.RightPalmar);
-            palmar=(palmar-distal*Vector3.Dot(palmar,distal)).normalized;var across=Vector3.Cross(distal,palmar);
+            palmar=(palmar-distal*Vector3.Dot(palmar,distal)).normalized;
             var vertices=source.vertices;var normals=source.normals;var weights=source.boneWeights;
             if(normals.Length!=vertices.Length || weights.Length!=vertices.Length)return source;
             var colors=new Color[vertices.Length];
             for(int i=0;i<vertices.Length;i++)
             {
-                var p=vertices[i]-origin;float along=Vector3.Dot(p,distal)/length,side=Vector3.Dot(p,across)/length,facing=Vector3.Dot(normals[i],palmar);
+                float facing=Vector3.Dot(normals[i],palmar);
                 float palm=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.30f,.30f,facing));
                 int bone=weights[i].boneIndex0;float tip=bone>=0 && bone<cap.Length && cap[bone]?Mathf.Clamp01(weights[i].weight0*1.6f-.3f):0;
-                float dx=side/.43f,dy=(along-.53f)/.50f;
-                float panel=facing<.1f?Mathf.Clamp01(1.9f-1.9f*(dx*dx+dy*dy)):0;
-                colors[i]=new Color(palm,tip,panel,0);
+                // B stays 0: the cream panel behind the crystal was taken off (owner's call 2026-12-05); the gem
+                // sits straight on the green suede.
+                colors[i]=new Color(palm,tip,0,0);
             }
             var mesh=UnityEngine.Object.Instantiate(source);mesh.name=source.name+" (Emberdeep glove panels)";
             mesh.colors=colors;return mesh;
@@ -476,7 +513,9 @@ namespace FireRescue
                 {
                     // This copy still holds the previous APP-valid render pose;
                     // an SDK system gesture arriving this frame cannot alter it.
-                    skin.Live.BakeMesh(skin.Mesh,false);
+                    // useScale true: vertices in the renderer's unscaled space, so the snapshot's lossyScale below sizes it
+                    // once (false already bakes the hand's scale in: x scale squared under ISDK's hand scale).
+                    skin.Live.BakeMesh(skin.Mesh,true);
                     skin.Mesh.RecalculateBounds();
                     var bounds=skin.Mesh.bounds;bounds.Expand(.004f);skin.Mesh.bounds=bounds;
                     // The renderer was created with an empty reusable mesh. An

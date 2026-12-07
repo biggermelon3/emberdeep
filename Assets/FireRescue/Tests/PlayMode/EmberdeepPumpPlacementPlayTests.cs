@@ -10,8 +10,9 @@ using UnityEngine.TestTools;
 namespace FireRescue.Tests
 {
     // Headset test 3 (2026-11-22): "the pump a bit higher and a bit closer". On the real fireground, from the seated eye:
-    // the cap is PumpCapBelowEye under the eye and PumpAhead ahead at the default seat. It follows the distance option
-    // 1:1 and half the height option, and it stays world-upright when Tilted. Seated-eye captures look toward the pump,
+    // the cap is PumpCapBelowEye under the eye and PumpAhead ahead at the default seat. It follows half the height option
+    // and, since the owner's playtest round 2 (2026-12-05), NOT the distance option (it followed it 1:1, so the +10 cm default
+    // would have carried it to 37.5 cm ahead): it stays PumpAhead ahead of the eye. It stays world-upright when Tilted. Seated-eye captures look toward the pump,
     // and the board shows beside it: Logs/EmberdeepPump/seated-*.png, numbers in Logs/EmberdeepPump/pump.txt.
     public sealed class EmberdeepPumpPlacementPlayTests
     {
@@ -53,8 +54,16 @@ namespace FireRescue.Tests
                 }
                 EmberdeepPlayArea.SetHeight(EmberdeepPlayArea.DefaultHeight);
                 EmberdeepPlayArea.SetDistance(EmberdeepPlayArea.DistanceMax);yield return null;
-                var far=Measure(game,eye);log.AppendLine(Line("distance +.30",far));
-                Assert.AreEqual(EmberdeepBoardLayout.PumpAhead+EmberdeepPlayArea.DistanceMax-EmberdeepPlayArea.DefaultDistance,far.z,.005f,"follows the distance 1:1");
+                var far=Measure(game,eye);log.AppendLine(Line("distance +.40",far));
+                Assert.AreEqual(EmberdeepBoardLayout.PumpAhead,far.z,.005f,"stays ahead of the eye when the board goes back");
+                Assert.AreEqual(cap.x,far.x,.002f);Assert.AreEqual(cap.y,far.y,.002f);
+                // A board pulled close takes it along from its old corner spot, so it never stands in the plinth's side.
+                EmberdeepPlayArea.SetDistance(EmberdeepPlayArea.DistanceMin);yield return null;
+                var near=Measure(game,eye);log.AppendLine(Line("distance -.15",near));
+                float frontTip=Vector3.Dot(game.Arena.TransformPoint(new Vector3(0,0,EmberdeepBoardLayout.CompactFront))-eye,Vector3.ProjectOnPlane(game.Arena.forward,Vector3.up).normalized);
+                Assert.Less(near.z,frontTip-.06f,"in front of the plinth's front tip");
+                Assert.Less(near.z,EmberdeepBoardLayout.PumpAhead,"nearer with the board");
+                Capture(game,Folder+"/seated-distance-15.png");
                 EmberdeepPlayArea.SetDistance(EmberdeepPlayArea.DefaultDistance);yield return null;
 
                 // Tilted: the cap stays where the flat board has it, upright in the world.

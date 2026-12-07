@@ -96,7 +96,7 @@ namespace PhysicalAssembly
                 fpsTime = 0; frames = 0;
             }
         }
-        static Mesh RingMesh()
+        public static Mesh RingMesh()
         {
             const int count=24,tube=6; var v=new Vector3[count*tube]; var tris=new int[count*tube*6];
             for(int i=0;i<count;i++) for(int j=0;j<tube;j++)

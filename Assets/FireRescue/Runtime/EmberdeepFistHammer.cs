@@ -6,6 +6,10 @@ namespace FireRescue
     // cap faster than StrikeSpeed is one strike; that hand must rise above RearmHeight
     // before it can strike again. Nothing grabs, snaps or attaches. Either hand counts.
     // Lost tracking disarms the hand, so a fist reappearing below the cap never strikes.
+    // Owner 2026-11-28: a flat hand slapped down on the cap strikes too. It needs the palm frame (Hand.PalmNormal):
+    // closure at most SlapClosure and the palm facing down within SlapFacing. Same point (the hand's contact), speed,
+    // contact height and rearm as the fist; a little wider reach (SlapRadius), since a palm is wider than a fist.
+    // A hand without a palm frame (the bell, synthetic test fists) can only strike as a fist.
     public sealed class EmberdeepFistHammer
     {
         public struct Hand
@@ -13,10 +17,22 @@ namespace FireRescue
             public bool Valid;
             public Vector3 Fist;
             public float Closure;
-            public Hand(bool valid,Vector3 fist,float closure){Valid=valid;Fist=fist;Closure=closure;}
+            public bool HasPalm;
+            public Vector3 PalmNormal; // out of the palm face
+            public Hand(bool valid,Vector3 fist,float closure){Valid=valid;Fist=fist;Closure=closure;HasPalm=false;PalmNormal=default;}
+            public Hand(bool valid,Vector3 fist,float closure,Vector3 palmNormal):this(valid,fist,closure)
+            {HasPalm=float.IsFinite(palmNormal.sqrMagnitude) && palmNormal.sqrMagnitude>.25f;PalmNormal=HasPalm?palmNormal.normalized:default;}
+            // A tracked hand's contact and closure, with its palm frame when it has one (palm normal = grip up, as the palm
+            // water's ray: EmberdeepPalmGesture).
+            public static Hand Of(FireToolManipulation.Hand hand,bool free)=>
+                hand.HasGripFrame?new Hand(free,hand.Contact,hand.Closure,hand.GripRotation*Vector3.up):new Hand(free,hand.Contact,hand.Closure);
             public bool Usable=>Valid && float.IsFinite(Fist.x) && float.IsFinite(Fist.y) && float.IsFinite(Fist.z)
                 && float.IsFinite(Closure);
+            public bool IsFist=>Closure>=EmberdeepWaterTuning.StrikeClosure;
+            public bool IsSlap(Vector3 up)=>HasPalm && Closure<=EmberdeepWaterTuning.SlapClosure && Vector3.Dot(PalmNormal,-up)>=EmberdeepWaterTuning.SlapFacing;
         }
+        // How the last strike landed (tests, device logs).
+        public bool StrikeWasSlap {get;private set;}
         readonly bool[] armed=new bool[2], tracked=new bool[2];
         readonly float[] height=new float[2], speed=new float[2];
         public int StrikeHand {get;private set;}=-1;
@@ -34,7 +50,7 @@ namespace FireRescue
         // capTop: world point on the top face of the cap. up: world up of the pump.
         public bool Sample(Hand left,Hand right,Vector3 capTop,Vector3 up,float dt)
         {
-            StrikeHand=-1;StrikeSpeed=0;Hovering=false;
+            StrikeHand=-1;StrikeSpeed=0;Hovering=false;StrikeWasSlap=false;
             if(!float.IsFinite(dt) || dt<=0 || !float.IsFinite(capTop.sqrMagnitude) || up.sqrMagnitude<.5f){Reset();return false;}
             dt=Mathf.Min(dt,.1f);up.Normalize();
             for(int i=0;i<2;i++)
@@ -49,13 +65,14 @@ namespace FireRescue
                     speed[i]=Mathf.Lerp(speed[i],measured,1-Mathf.Exp(-dt/EmberdeepWaterTuning.SpeedSmoothingSeconds));
                 }
                 else speed[i]=0;
-                bool fist=hand.Closure>=EmberdeepWaterTuning.StrikeClosure;
-                bool reach=lateral<=EmberdeepWaterTuning.StrikeRadius;
+                bool fist=hand.IsFist,slap=!fist && hand.IsSlap(up);
+                float radius=slap?EmberdeepWaterTuning.SlapRadius:EmberdeepWaterTuning.StrikeRadius;
+                bool reach=lateral<=radius;
                 if(now>=EmberdeepWaterTuning.RearmHeight)armed[i]=true;
                 bool crossed=tracked[i] && height[i]>EmberdeepWaterTuning.StrikeContactHeight && now<=EmberdeepWaterTuning.StrikeContactHeight;
-                if(StrikeHand<0 && armed[i] && fist && reach && crossed && speed[i]>=EmberdeepWaterTuning.StrikeSpeed)
-                {StrikeHand=i;StrikeSpeed=speed[i];armed[i]=false;}
-                Hovering|=armed[i] && fist && lateral<=EmberdeepWaterTuning.StrikeRadius*1.6f && now>EmberdeepWaterTuning.StrikeContactHeight
+                if(StrikeHand<0 && armed[i] && (fist || slap) && reach && crossed && speed[i]>=EmberdeepWaterTuning.StrikeSpeed)
+                {StrikeHand=i;StrikeSpeed=speed[i];StrikeWasSlap=slap;armed[i]=false;}
+                Hovering|=armed[i] && (fist || slap) && lateral<=radius*1.6f && now>EmberdeepWaterTuning.StrikeContactHeight
                     && now<EmberdeepWaterTuning.RearmHeight*2.5f;
                 height[i]=now;tracked[i]=true;
             }

@@ -14,6 +14,8 @@ namespace PhysicalAssembly
         Mesh cube,sphere,cone,mountain;Material water;
         void Start()
         {
+            var level=GetComponentInParent<SandboxFactoryLevel>(true);
+            if(level && level.AuthoredObjects) return;
             // Authored scenery remains editable as separate pieces. Batch only its
             // stationary visuals in players; foam, water and colliders are untouched.
             var groups=new Dictionary<Material,List<CombineInstance>>();

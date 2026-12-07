@@ -41,8 +41,13 @@ namespace FireRescue
         public const float WetLookFull=1.4f;
         public static float WetLook(float wetness)=>Mathf.Clamp01((wetness-WetBlock)/(WetLookFull-WetBlock));
         // §4.2 wind. Reach toward a neighbour at angle a from downwind = BaseReach + WindReach*strength*cos(a):
-        // 2.2 downwind and 1.2 upwind at strength 1, 1.7 everywhere when calm.
+        // 2.2 downwind and 1.2 upwind at strength 1, 1.7 everywhere when calm, never past MaxReach.
         public const float BaseReach=1.7f, WindReach=.5f;
+        // Hex tiles (2026-12-02): neighbouring tiles are 1.15 apart (EmberdeepBoardLayout.RowSpacing), the next ring
+        // sqrt(3) x 1.15 = 1.99. Reach stops short of that ring, so fire only ever spreads to a neighbouring tile, however
+        // strong the wind: calm reach takes all six neighbours, wind orders them (the most downwind first, ties to the
+        // lower cell) and never jumps a tile; full upwind (1.2) still reaches a neighbour.
+        public const float MaxReach=1.9f;
         public const float WindWarningSeconds=3;
         // §4.4 forecast: how many upcoming catches to show, and how far ahead to look.
         public const int ForecastSlots=2, ForecastEvents=24;
@@ -66,7 +71,7 @@ namespace FireRescue
     {
         // Keyed by IncidentIndex. The levels author their wind (EmberdeepLevels, workstream LV); this is the
         // incident stages' copy. Keep shifts off whole and half seconds (catch times).
-        public static readonly FireWindPlan[] Winds=EmberdeepLevels.IncidentWinds();
+        public static FireWindPlan[] Winds=>EmberdeepLevels.IncidentWinds();
 
         public bool BoardRules=>GoddessTutorial;
         // Per-level fire clocks (EmberdeepLevel.TreeCatch/TreeBurn); grass, and a board without a level, use the
@@ -84,6 +89,9 @@ namespace FireRescue
         public FireWindPlan? WindOverride { get=>windOverride; set{windOverride=value;version++;} }
         FireWindPlan? windOverride;
         public FireWindPlan WindPlan=>!BoardRules?default:windOverride??(Level!=null?Level.Wind:Winds[Mathf.Clamp(IncidentIndex,0,Winds.Length-1)]);
+        // The level has wind at some point (owner 2026-11-28: no weathervane before WINDY RIDGE introduces wind; the
+        // first three levels are calm). The vane shows only on such a level.
+        public bool WindyLevel{get{var plan=WindPlan;return BoardRules && (plan.Strength>0 || (plan.Shifts && plan.ShiftStrength>0));}}
         // Wind is a pure function of fight time, so the forecast can look past a shift.
         public Vector3 WindAt(float elapsed,out float strength)
         {
@@ -106,7 +114,7 @@ namespace FireRescue
         FuelSnap[] cells=Array.Empty<FuelSnap>();
         int[] sources=Array.Empty<int>();
 
-        // Grass is authored per level (EmberdeepLevels: g/G on squares and meadow cells). No level, no grass.
+        // Grass is authored per level (EmberdeepLevels: g/G tiles). No level, no grass.
         void BuildGrass(int columns)
         {
             Grass=Array.Empty<Tree>();grassSpreadTime=0;version++;
@@ -148,7 +156,7 @@ namespace FireRescue
         void Catch(FireFuel kind)
         {
             int count=Snapshot();var wind=WindAt(Elapsed,out float strength);
-            int cell=Choose(cells,count,kind,wind,strength,ref sources,cuts,cutCount);
+            int cell=Choose(cells,count,kind,wind,strength,ref sources);
             if(cell<0)return;
             var fuel=Cell(cell);fuel.State=TreeState.Burning;fuel.Heat=EmberdeepBoardTuning.Of(kind).IgniteHeat;version++;
         }
@@ -164,10 +172,10 @@ namespace FireRescue
             return count;
         }
         // The one deterministic catch choice, shared by play and the forecast. Among Safe, dry fuel of
-        // this kind within wind-scaled reach of any burning fuel, the lowest distance/reach wins: downwind
-        // neighbours first, then the nearest. Ties go to the lower cell index, then the lower source.
-        // cuts: the excavator's dug lines (FireRun.Pieces.cs); no catch crosses one.
-        static int Choose(FuelSnap[] cells,int count,FireFuel kind,Vector3 wind,float strength,ref int[] sources,Vector4[] cuts=null,int cutCount=0)
+        // this kind within wind-scaled reach of any burning fuel (on the hex field: its neighbouring tiles), the lowest
+        // distance/reach wins: downwind neighbours first, then the nearest. Ties go to the lower cell index, then the
+        // lower source.
+        static int Choose(FuelSnap[] cells,int count,FireFuel kind,Vector3 wind,float strength,ref int[] sources)
         {
             if(sources.Length<count)sources=new int[count];
             int burning=0;
@@ -182,9 +190,10 @@ namespace FireRescue
                     int i=sources[s];
                     float dx=cells[j].X-cells[i].X,dz=cells[j].Z-cells[i].Z,d=Mathf.Sqrt(dx*dx+dz*dz);
                     float along=d>1e-5f?(dx*wind.x+dz*wind.z)/d:0;
+                    // MaxReach only decides what is in reach; the order keeps the full wind reach, or every well-aligned
+                    // neighbour would tie at the cap.
                     float reach=EmberdeepBoardTuning.BaseReach+EmberdeepBoardTuning.WindReach*strength*along;
-                    if(d>=reach)continue;
-                    if(cutCount>0 && CutBetween(cuts,cutCount,cells[i].X,cells[i].Z,cells[j].X,cells[j].Z))continue;
+                    if(d>=Mathf.Min(reach,EmberdeepBoardTuning.MaxReach))continue;
                     float score=d/reach;
                     if(score<bestScore){bestScore=score;best=j;}
                 }
@@ -221,7 +230,7 @@ namespace FireRescue
                 treeClock+=step;if(hasGrass)grassClock+=step;
                 if(tree)treeClock-=treeEvery;else grassClock-=grassEvery;
                 var wind=WindAt(Elapsed+t,out float strength);
-                int cell=Choose(cells,count,tree?FireFuel.Tree:FireFuel.Grass,wind,strength,ref sources,cuts,cutCount);
+                int cell=Choose(cells,count,tree?FireFuel.Tree:FireFuel.Grass,wind,strength,ref sources);
                 if(cell<0)continue;
                 cells[cell].State=TreeState.Burning;cells[cell].Fuel=100;
                 forecast[found]=cell;forecastAt[found]=Elapsed+t;found++;

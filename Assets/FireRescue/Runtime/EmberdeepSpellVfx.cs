@@ -4,19 +4,24 @@ using UnityEngine.Rendering;
 namespace FireRescue
 {
     // Presentation only for the gesture spells: the spinning water orb, the
-    // charge bead on the pointing finger and the landing preview. None of
-    // these objects has a collider or any authority over water or fire.
+    // charge bead on the pointing finger and the landing previews (the bolt and orb circle, the Rain Fan's footprint
+    // strip). None of these objects has a collider or any authority over water or fire.
     public sealed class EmberdeepSpellVfx : MonoBehaviour
     {
-        Material orbMaterial,beadMaterial;
+        Material orbMaterial,beadMaterial,stripMaterial;
         Transform orb,bead;
         readonly Transform[] droplets=new Transform[3];
-        LineRenderer circle,beam;
+        LineRenderer circle,beam,strip;
+        public const int CapPoints=14;
         float clock;
         public bool OrbVisible=>orb && orb.gameObject.activeSelf;
         public bool BeadVisible=>bead && bead.gameObject.activeSelf;
         public bool CircleVisible=>circle && circle.enabled;
         public bool BeamVisible=>beam && beam.enabled;
+        public bool StripVisible=>strip && strip.enabled;
+        // The strip's last centres and radius (tests, captures).
+        public int StripCount {get;private set;}
+        public float StripRadius {get;private set;}
         public float OrbRadius {get;private set;}
         public void Initialize(Material line)
         {
@@ -27,6 +32,11 @@ namespace FireRescue
             for(int i=0;i<droplets.Length;i++)droplets[i]=Sphere("Orb droplet "+i,orbMaterial);
             circle=Line("Spell landing circle",line,48,true,.004f);
             beam=Line("Bolt aim line",line,2,false,.0025f);
+            // The fan footprint reads its colour from the material (EmberdeepMenuUnlit, URP Unlit): the shared line material
+            // ignores line colours, and a dark outline was lost on the meadow (first capture 2026-12-03).
+            var unlit=Resources.Load<Material>("EmberdeepMenuUnlit");
+            stripMaterial=new Material(unlit?unlit:line){name="Rain fan footprint"};
+            strip=Line("Rain fan footprint",stripMaterial,2,true,.0055f);
             Hide();
         }
         Transform Sphere(string name,Material material)
@@ -86,6 +96,38 @@ namespace FireRescue
             }
             circle.startColor=circle.endColor=color;
         }
+        // Rain Fan footprint: the outline round a row of splash centres (the lanes' landing points, left to right), each
+        // radius wide: a stadium bent along the row. One centre draws a circle.
+        public void ShowStrip(bool visible,Vector3[] centers,int count,Vector3 normal,float radius,Color color)
+        {
+            if(!strip)return;
+            visible=visible && centers!=null && count>0 && count<=centers.Length && float.IsFinite(radius) && radius>0;
+            if(visible)for(int i=0;i<count;i++)visible&=float.IsFinite(centers[i].sqrMagnitude);
+            strip.enabled=visible;StripCount=visible?count:0;StripRadius=visible?radius:0;
+            if(!visible)return;
+            normal=normal.sqrMagnitude>.01f?normal.normalized:Vector3.up;
+            int total=2*(CapPoints+1)+2*Mathf.Max(0,count-2);
+            if(strip.positionCount!=total)strip.positionCount=total;
+            int k=0;var lift=normal*.003f;
+            Vector3 Tangent(int i)
+            {
+                var a=centers[Mathf.Max(0,i-1)];var b=centers[Mathf.Min(count-1,i+1)];
+                var t=Vector3.ProjectOnPlane(b-a,normal);
+                if(t.sqrMagnitude<1e-10f){t=Vector3.ProjectOnPlane(Vector3.right,normal);if(t.sqrMagnitude<1e-6f)t=Vector3.ProjectOnPlane(Vector3.forward,normal);}
+                return t.normalized;
+            }
+            Vector3 Side(int i)=>Vector3.Cross(normal,Tangent(i)).normalized;
+            // Far end cap (+side round the last centre to -side), the -side back, the near end cap, the +side forward.
+            var tEnd=Tangent(count-1);var sEnd=Side(count-1);
+            for(int j=0;j<=CapPoints;j++){float a=Mathf.PI*j/CapPoints;strip.SetPosition(k++,centers[count-1]+lift+(sEnd*Mathf.Cos(a)+tEnd*Mathf.Sin(a))*radius);}
+            for(int i=count-2;i>=1;i--)strip.SetPosition(k++,centers[i]+lift-Side(i)*radius);
+            var tStart=Tangent(0);var sStart=Side(0);
+            for(int j=0;j<=CapPoints;j++){float a=Mathf.PI*j/CapPoints;strip.SetPosition(k++,centers[0]+lift-(sStart*Mathf.Cos(a)+tStart*Mathf.Sin(a))*radius);}
+            for(int i=1;i<=count-2;i++)strip.SetPosition(k++,centers[i]+lift+Side(i)*radius);
+            strip.startColor=strip.endColor=color;
+            if(stripMaterial && StripColor!=color){StripColor=color;stripMaterial.SetColor("_BaseColor",color);}
+        }
+        public Color StripColor {get;private set;}
         public void ShowBeam(bool visible,Vector3 from,Vector3 to,Color color)
         {
             if(!beam)return;
@@ -97,8 +139,8 @@ namespace FireRescue
         {
             if(orb)orb.gameObject.SetActive(false);if(bead)bead.gameObject.SetActive(false);
             foreach(var d in droplets)if(d)d.gameObject.SetActive(false);
-            if(circle)circle.enabled=false;if(beam)beam.enabled=false;OrbRadius=0;
+            if(circle)circle.enabled=false;if(beam)beam.enabled=false;if(strip)strip.enabled=false;OrbRadius=0;StripCount=0;StripRadius=0;
         }
-        void OnDestroy(){if(orbMaterial)Destroy(orbMaterial);if(beadMaterial)Destroy(beadMaterial);}
+        void OnDestroy(){if(orbMaterial)Destroy(orbMaterial);if(beadMaterial)Destroy(beadMaterial);if(stripMaterial)Destroy(stripMaterial);}
     }
 }

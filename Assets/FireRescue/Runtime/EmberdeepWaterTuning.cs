@@ -5,13 +5,22 @@ namespace FireRescue
     public static class EmberdeepWaterTuning
     {
         // §3.1 / §3.2 The gem on the back of the water hand is the only water store.
-        public const float GemCapacity=40;            // level 0
+        // Owner 2026-11-28: 40 -> 60 (a whole-number start a bit over +30%). The camp gem shares it.
+        public const float GemCapacity=60;            // level 0
         public const float GemCapacityPerLevel=20;    // each GODDESS HAND upgrade
         public const float GemFlow=14;                // units/s while spraying (FireRun.MagicFlow)
         public const float GemScale=1.25f;            // visual size of the crystal kit
         // §3.3 Passive refill: only while not spraying, after a short wait.
         public const float PassiveDelaySeconds=1.5f;
         public const float PassivePerSecond=2.5f;     // ~1/3 of steady pumping
+        // §7 REFILL upgrade (owner 2026-12-03, ember-fan): the passive refill's rate and wait per level, [0] = base. Fireground
+        // only (FireRun.PassiveRate/PassiveDelay); the camp keeps the base. Same prices as the pump: the two are rival paths
+        // (pump: hands busy, fast; refill: hands free, pairs with the Rain Fan). Balance gate: EmberdeepUpgradePathTests.
+        // First tune 5/7/9 (owner's start 3.5/5/7): at 3.5 the refill-only players' median sat on WELL HOLLOW's par (60 s,
+        // 6/9 within par); 5 clears it 9/9 (FAN-refill.md has the table). Final tune: LEVELS, over the 10 levels.
+        public static readonly float[] RefillPerSecond={PassivePerSecond,5,7,9};
+        public static readonly float[] RefillDelaySeconds={PassiveDelaySeconds,1.25f,1.1f,1f};
+        public static readonly int[] RefillPrices={60,140,260};
         // §3.4 Fist-hammer pump.
         // Forest units, mirrored to the water-hand side. Beside the compact board's front corner (workstream O,
         // EmberdeepBoardLayout: was 3.3/.2/.4 on the old deep board).
@@ -25,6 +34,10 @@ namespace FireRescue
         public const float StrikeSpeed=.55f;          // m/s, minimum downward fist speed at the cap
         public const float StrikeClosure=.55f;        // 0 open .. 1 fist; below this the hand is not a fist
         public const float StrikeRadius=.075f;        // m, horizontal reach around the cap centre
+        // Flat-hand slap (owner 2026-11-28), EmberdeepFistHammer: an open-ish hand, palm facing down.
+        public const float SlapClosure=.45f;          // at most this closure (0 open .. 1 fist)
+        public const float SlapFacing=.5f;            // palm normal . down at least this (within 60 deg of straight down)
+        public const float SlapRadius=.09f;           // m, a palm is wider than a fist
         public const float StrikeContactHeight=.035f; // m above the cap top where the fist meets it
         public const float RearmHeight=.10f;          // m above the cap top before the next strike
         public const float SpeedSmoothingSeconds=.03f;// fist velocity filter (tracking jitter)
@@ -42,14 +55,12 @@ namespace FireRescue
         public const float BeatTargetRing=1.2f, BeatApproachRing=2.6f;
         public const float StrikeFlashSeconds=.22f;
         // §3.7 Aim indicator.
-        public const float ArcWidth=.0065f;           // m, ribbon from palm to the first surface
+        public const float ArcWidth=.0065f;           // m, ribbon from palm to where the water lands
         // Playtest 2026-11-22 ("two curves, one water, one aim; can't read where it lands"): while palm water flows the
         // stream itself is the curve, so the aim arc (ribbon, core and its motes) is hidden; the landing marker and the
-        // crown rings stay. ArcCastingAlpha > 0 brings the arc back while casting (EmberdeepPalmAimVfx.ShowAim).
+        // splash circle stay. ArcCastingAlpha > 0 brings the arc back while casting (EmberdeepPalmAimVfx.ShowAim).
+        // Owner 2026-12-03: no crown or sheep aim rings (the CrownRing* constants are gone).
         public const float ArcAlpha=.62f, ArcCastingAlpha=0;
-        public const float CrownRingRadius=.62f;      // forest units around a highlighted crown
-        public const float CrownRingHeight=1.25f;     // forest units above the tree's ground point
-        public const float CrownRingWidth=.0035f;     // m
         public const float ImpactMarkerRadius=.012f;  // m
     }
 }

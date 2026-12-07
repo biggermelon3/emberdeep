@@ -12,7 +12,6 @@ namespace PhysicalAssembly.Editor
 {
     public static class BuildingSceneAuthoring
     {
-        [MenuItem("MetaHackthone/Scene editing/Convert building scenes (preserve existing layouts)")]
         public static void ConvertAll()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");
@@ -116,19 +115,30 @@ namespace PhysicalAssembly.Editor
                     if(coreOnly && spawn!=layout.Spawns[0]) continue;
                     if(!spawn || (missingOnly && spawn.Preview)) continue;
                     if(wheelsOnly && !DownhillParts.IsWheel(spawn.Kind)) continue;
-                    var part=settings?DownhillParts.Create(world,spawn.Kind,new Pose(Vector3.zero,Quaternion.identity),settings:settings,gridVersion:settings.DesignerBuilder?DownhillParts.DesignerGridVersion:-1,buildingCore:spawn==layout.Spawns[0]):PartFactory.BuildDefinition(spawn.Kind);
-                    try
-                    {
-                        if(spawn.Preview) Object.DestroyImmediate(spawn.Preview);
-                        var preview=new GameObject("Part preview (editor only)"); preview.tag="EditorOnly";
-                        preview.transform.SetParent(spawn.transform,false); spawn.Preview=preview;
-                        CopyVisuals(part.transform,preview.transform);
-                        if(settings && settings.DesignerBuilder) part.GetComponent<DownhillPartResources>().ReleaseOwnership();
-                    }
-                    finally { Object.DestroyImmediate(part.gameObject); }
+                    CreatePartPreview(spawn,settings,world,spawn==layout.Spawns[0]);
                 }
             }
             finally { Object.DestroyImmediate(temporary); }
+        }
+        internal static void CreatePartPreview(BuildingPartSpawn spawn,DownhillSettings settings,AssemblyWorld world,bool buildingCore)
+        {
+            // Designer gameplay identifies the core by kind, not by its position in the palette.
+            if(settings && settings.DesignerBuilder) buildingCore=spawn.Kind==PartKind.DownhillCore;
+            var part=settings?DownhillParts.Create(world,spawn.Kind,new Pose(Vector3.zero,Quaternion.identity),settings:settings,gridVersion:settings.DesignerBuilder?DownhillParts.DesignerGridVersion:-1,buildingCore:buildingCore):PartFactory.BuildDefinition(spawn.Kind);
+            try
+            {
+                if(spawn.Preview) Object.DestroyImmediate(spawn.Preview);
+                var preview=new GameObject("Part preview (editor only)"); preview.tag="EditorOnly";
+                preview.transform.SetParent(spawn.transform,false); spawn.Preview=preview;
+                CopyVisuals(part.transform,preview.transform);
+                // Shared art assets survive factory cleanup. Transfer ownership only
+                // when the preview actually retains generated procedural resources.
+                if(settings && settings.DesignerBuilder &&
+                    (preview.GetComponentsInChildren<MeshFilter>(true).Any(f=>f.sharedMesh && !EditorUtility.IsPersistent(f.sharedMesh)) ||
+                     preview.GetComponentsInChildren<Renderer>(true).Any(r=>r.sharedMaterials.Any(m=>m && !EditorUtility.IsPersistent(m)))))
+                    part.GetComponent<DownhillPartResources>().ReleaseOwnership();
+            }
+            finally { Object.DestroyImmediate(part.gameObject); }
         }
         static void CopyVisuals(Transform source,Transform destination)
         {
@@ -154,7 +164,7 @@ namespace PhysicalAssembly.Editor
             AssetDatabase.CreateAsset(container,AssetDatabase.GenerateUniqueAssetPath($"{folder}/{level}.asset"));
             void Save(Object value)
             {
-                if(value && !AssetDatabase.Contains(value)) AssetDatabase.AddObjectToAsset(value,container);
+                if(value && !AssetDatabase.Contains(value) && string.IsNullOrEmpty(AssetDatabase.GetAssetPath(value))) AssetDatabase.AddObjectToAsset(value,container);
             }
             foreach(var renderer in layout.GetComponentsInChildren<Renderer>(true)) foreach(var material in renderer.sharedMaterials)
             {

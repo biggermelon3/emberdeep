@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace PhysicalAssembly
 {
-    public sealed class AssemblyWorld : MonoBehaviour
+    public sealed partial class AssemblyWorld : MonoBehaviour
     {
         public float AttachDistance = .10f, SocketDistance = .04f, AlignmentTime = .25f;
         public bool EditingEnabled { get; set; }=true;
@@ -68,6 +68,8 @@ namespace PhysicalAssembly
             public Pose origin, desired;
             public BuildHoldSpring spring;
             public BuildMotionConstraint.Group motion;
+            // Two-hand grab: a second hand assisting this hold (-1 when one-handed).
+            public int assist=-1; public TwoHandGrip pair; public Pose ownerPose, assistPose; public bool ownerFrozen, assistFrozen;
             public void ResetMotion(Pose pose)
             {
                 spring=new BuildHoldSpring(pose);
@@ -83,7 +85,7 @@ namespace PhysicalAssembly
         }
         public void UnregisterPart(AssemblyPart p)
         {
-            foreach (var key in holds.Where(kv=>kv.Value.parts.Contains(p)).Select(kv=>kv.Key).ToArray()) Release(key,false);
+            foreach (var key in holds.Where(kv=>kv.Value.parts.Contains(p)).Select(kv=>kv.Key).ToArray()) { DropAssist(holds[key]); Release(key,false); }
             foreach (var c in Connections.Where(c=>c.a.partId==p.InstanceId || c.b.partId==p.InstanceId).ToArray()) RemoveConnection(c.id);
             Search.Unregister(p); Parts.Remove(p.InstanceId); reserved.Remove(p.InstanceId); Collisions.Release("internal:"+p.InstanceId); NotifyTopologyChanged();
         }
@@ -109,7 +111,7 @@ namespace PhysicalAssembly
         }
         internal bool IsAssemblyPart(AssemblyPart part) => part && !part.GetComponentInParent<WorkshopEnvironment>()
             && Parts.TryGetValue(part.InstanceId,out var registered) && registered==part;
-        public IReadOnlyList<AssemblyPart> HeldParts(int hand) => holds.TryGetValue(hand,out var h)?h.parts:Array.Empty<AssemblyPart>();
+        public IReadOnlyList<AssemblyPart> HeldParts(int hand) => holds.TryGetValue(hand,out var h)?h.parts:(IReadOnlyList<AssemblyPart>)AssistedHold(hand)?.parts??Array.Empty<AssemblyPart>();
         public bool CanAttachFromHand(int hand) => Rules!=null?Rules.CanAttachFromHand(hand):!Challenge || hand!=0;
 
         // Excluding the selected vertex preserves every alternate path to the core.
@@ -142,8 +144,9 @@ namespace PhysicalAssembly
         {
             var ids=new HashSet<string>(group.Select(p=>p.InstanceId));
             var boundary=Connections.Where(c=>ids.Contains(c.a.partId)!=ids.Contains(c.b.partId)).ToArray();
+            var pose=boundary.Length>0?InteractionPose(boundary[0]):default;
             foreach(var edge in boundary) RemoveConnection(edge.id,false);
-            if(boundary.Length>0) NotifyTopologyChanged();
+            if(boundary.Length>0) { NotifyTopologyChanged(); NotifyInteraction(AssemblyInteractionKind.Detach,group[0],pose.position,pose.rotation*Vector3.forward); }
         }
         public bool TryDetachBranch(AssemblyPart selected,AssemblyPart core)
         {
@@ -158,7 +161,9 @@ namespace PhysicalAssembly
             var old=held.snapshots.ToDictionary(s=>s.body);
             var previousParts=held.parts.ToArray();
             // Remove only the picked part's external joints. Internal multi-body joints remain intact.
-            foreach(var edge in Connections.Where(e=>e.a.partId==member.InstanceId || e.b.partId==member.InstanceId).ToArray())
+            var separated=Connections.Where(e=>e.a.partId==member.InstanceId || e.b.partId==member.InstanceId).ToArray();
+            var separatedPose=separated.Length>0?InteractionPose(separated[0]):default;
+            foreach(var edge in separated)
                 RemoveConnection(edge.id,false);
             var retained=GetConnectedParts(held.selected.InstanceId);
             var released=previousParts.Where(p=>p!=member && !retained.Contains(p)).ToArray();
@@ -177,12 +182,13 @@ namespace PhysicalAssembly
             DragBuilder.ClearAim(owner); DragBuilder.ClearAim(receivingHand);
             // Observers must see the final topology and disjoint ownership together.
             HoldVersion++; NotifyTopologyChanged(); HoldsChanged?.Invoke();
+            if(separated.Length>0) NotifyInteraction(AssemblyInteractionKind.Detach,member,separatedPose.position,separatedPose.rotation*Vector3.forward);
         }
         public bool TryTransferHold(int receivingHand,AssemblyPart member,Pose pose)
         {
-            if(!EditingEnabled || !IsAssemblyPart(member) || holds.ContainsKey(receivingHand) || Rules==null) return false;
+            if(!EditingEnabled || !IsAssemblyPart(member) || holds.ContainsKey(receivingHand) || IsAssisting(receivingHand) || Rules==null) return false;
             var owner=holds.FirstOrDefault(kv=>kv.Value.parts.Contains(member));
-            if(owner.Value==null || !Rules.CanTransferHold(owner.Key,receivingHand,member) || !Rules.PrepareGrab(receivingHand,member,pose)
+            if(owner.Value==null || owner.Value.assist>=0 || !Rules.CanTransferHold(owner.Key,receivingHand,member) || !Rules.PrepareGrab(receivingHand,member,pose)
                 || owner.Value.parts.Any(IsReserved)) return false;
             var h=owner.Value;
             bool loose=IsLooseDesignerGroup(GetConnectedParts(member.InstanceId));
@@ -212,10 +218,10 @@ namespace PhysicalAssembly
             if(loose) { DragBuilder.ClearAim(owner.Key); DragBuilder.ClearAim(receivingHand); }
             HoldVersion++; HoldsChanged?.Invoke(); return true;
         }
-        public bool TryGrab(int hand, AssemblyPart part, Pose pose)
+        public bool TryGrab(int hand, AssemblyPart part, Pose pose, bool allowJoin=true)
         {
-            if(!EditingEnabled || !IsAssemblyPart(part) || holds.ContainsKey(hand)) return false;
-            if(holds.Values.Any(h=>h.parts.Contains(part))) return TryTransferHold(hand,part,pose);
+            if(!EditingEnabled || !IsAssemblyPart(part) || holds.ContainsKey(hand) || IsAssisting(hand)) return false;
+            if(holds.Values.Any(h=>h.parts.Contains(part))) return allowJoin && TryJoinHold(hand,part,pose) || TryTransferHold(hand,part,pose);
             if(IsReserved(part)) return false;
             if(Challenge && !Challenge.PrepareGrab(hand,part,pose)) return false;
             if(Rules!=null && !Rules.PrepareGrab(hand,part,pose)) return false;
@@ -236,24 +242,32 @@ namespace PhysicalAssembly
             var hold=new Hold { selected=part,parts=group,snapshots=snapshots,origin=pose,desired=pose };
             if(ConstrainBuildMotion) hold.ResetMotion(pose);
             holds.Add(hand,hold);
-            HoldVersion++; HoldsChanged?.Invoke(); return true;
+            HoldVersion++; HoldsChanged?.Invoke(); NotifyInteraction(AssemblyInteractionKind.Grab,part,part.MainBody.transform.position); return true;
         }
         public void FreezeHold(int hand) {
+            if(FreezePairMember(hand)) return;
             if(!holds.TryGetValue(hand,out var h)) return;
             var pose=h.spring!=null?h.spring.Pose:h.desired;
             RebaseHold(hand,pose);
         }
         public void RebaseHold(int hand,Pose pose) {
-            if(!holds.TryGetValue(hand,out var h)) return;
+            if(SetPairPose(hand,pose)) return;
+            if(holds.TryGetValue(hand,out var h)) Rebase(h,pose);
+        }
+        void Rebase(Hold h,Pose pose) {
             var previous=h.snapshots.ToDictionary(s=>s.body);
             h.snapshots=Capture(h.parts);
             foreach(var s in h.snapshots) {s.kinematic=previous[s.body].kinematic;s.interpolation=previous[s.body].interpolation;}
             h.origin=h.desired=pose;h.ResetMotion(pose);
         }
-        public AssemblyPart HeldPart(int hand) => holds.TryGetValue(hand,out var h)?h.selected:null;
-        public void SetHoldPose(int hand,Pose pose) { if(holds.TryGetValue(hand,out var h)) { h.desired=pose; if(!ConstrainBuildMotion) ApplyHold(h); } }
+        public AssemblyPart HeldPart(int hand) => holds.TryGetValue(hand,out var h)?h.selected:AssistedHold(hand)?.selected;
+        public void SetHoldPose(int hand,Pose pose) {
+            if(SetPairPose(hand,pose)) return;
+            if(holds.TryGetValue(hand,out var h)) { h.desired=pose; if(!ConstrainBuildMotion) ApplyHold(h); }
+        }
         public void Release(int hand,bool attach)
         {
+            if(ReleasePairMember(hand)) return;
             if(!holds.TryGetValue(hand,out var h)) return;
             if(!ConstrainBuildMotion) ApplyHold(h);
             var candidate=attach && CanAttachFromHand(hand)?Query(h.selected):default;
@@ -261,8 +275,10 @@ namespace PhysicalAssembly
             holds.Remove(hand); HoldVersion++; HoldsChanged?.Invoke();
             // Alignment owns reserved bodies until its finally block restores them.
             foreach(var s in h.snapshots) if(s.body && !reserved.Contains(s.body.Part.InstanceId)) s.Restore(false,false);
-            if(candidate.IsValid) TryBeginAssembly(candidate,pointed);
-            else if(attach && BlockedCandidate(h.selected).IsValid) Feedback?.Invoke("Placement intersects another part.");
+            if(candidate.IsValid) {
+                if(!TryBeginAssembly(candidate,pointed)) NotifyInteraction(AssemblyInteractionKind.Reject,h.selected,h.selected.MainBody.transform.position);
+            }
+            else if(attach && BlockedCandidate(h.selected).IsValid) { Feedback?.Invoke("Placement intersects another part."); NotifyInteraction(AssemblyInteractionKind.Reject,h.selected,h.selected.MainBody.transform.position); }
             DragBuilder?.ClearAim(hand);
         }
         public bool RotateBranch(AssemblyPart selected,Vector3 up,float degrees)
@@ -286,7 +302,7 @@ namespace PhysicalAssembly
             }
             return true;
         }
-        public void ReleaseAll() { foreach(var id in holds.Keys.ToArray()) Release(id,false); }
+        public void ReleaseAll() { foreach(var h in holds.Values) DropAssist(h); foreach(var id in holds.Keys.ToArray()) Release(id,false); }
         void FixedUpdate()
         {
             foreach(var h in holds.Values) ApplyHold(h);
@@ -331,9 +347,10 @@ namespace PhysicalAssembly
             // Releasing the source may attach it to a target still held by the other
             // hand. Never steal that hand's ownership or detach its construction.
             if(holds.Values.Any(h=>h.parts.Intersect(a).Any())) return false;
+            if(CampaignAttachment && holds.Values.Any(h=>h.parts.Intersect(b).Any())) return false;
             if(a.Any(p=>p.Bodies.Any(body=>body.Anchored))) return false;
             foreach(var p in a.Concat(b)) reserved.Add(p.InstanceId);
-            StartCoroutine(Align(c,a,b)); return true;
+            StartCoroutine(CampaignAttachment?AlignCampaign(c,a,b):Align(c,a,b)); return true;
         }
         static Snapshot[] Capture(IEnumerable<AssemblyPart> parts) => parts.SelectMany(p=>p.Bodies).Select(b=>new Snapshot(b)).ToArray();
         IEnumerator Align(AttachmentCandidate c,List<AssemblyPart> a,List<AssemblyPart> b)
@@ -372,7 +389,7 @@ namespace PhysicalAssembly
                         if(!BuildMotionConstraint.Move(moving.Select(s=>s.body).ToArray(),
                             moving.Select(s=>Vector3.Lerp(s.position,targetPoint+targetDelta*delta*(s.position-c.sourcePoint),t)).ToArray(),
                             moving.Select(s=>Quaternion.Slerp(s.rotation,targetDelta*delta*s.rotation,t)).ToArray(),IsBuildBlocker))
-                        { Feedback?.Invoke("Attachment path blocked."); yield break; }
+                        { Feedback?.Invoke("Attachment path blocked."); NotifyInteraction(AssemblyInteractionKind.Reject,c.source.Part,c.source.transform.position); yield break; }
                     }
                     else foreach(var s in moving)
                     {
@@ -398,7 +415,7 @@ namespace PhysicalAssembly
                 }
                 Physics.SyncTransforms();
                 var record=new ConnectionRecord { id=Guid.NewGuid().ToString("N"),a=new BodyRef(c.source.Part.InstanceId,c.source.Id),b=new BodyRef(c.target.Part.InstanceId,c.target.Id),socketA=c.sourceSocket?c.sourceSocket.Id:"",socketB=c.targetSocket?c.targetSocket.Id:"",anchorA=Quaternion.Inverse(c.source.Rigidbody.rotation)*(finalPoint-c.source.Rigidbody.position),anchorB=targetLocalPoint };
-                if(!PlacementClear(new AttachmentCandidate(c.source,c.target,finalPoint,finalPoint,c.sourceSocket,c.targetSocket),a)) { Feedback?.Invoke("Placement intersects another part."); yield break; }
+                if(!PlacementClear(new AttachmentCandidate(c.source,c.target,finalPoint,finalPoint,c.sourceSocket,c.targetSocket),a)) { Feedback?.Invoke("Placement intersects another part."); NotifyInteraction(AssemblyInteractionKind.Reject,c.source.Part,finalPoint); yield break; }
                 committed=ConnectInternal(record,true); if(committed) Feedback?.Invoke("Attached");
                 if(committed && targetHold!=null && holds.Values.Contains(targetHold))
                 {
@@ -452,7 +469,9 @@ namespace PhysicalAssembly
             }
             foreach(var ac in a.Colliders) foreach(var bc in b.Colliders) Collisions.Acquire(ac,bc,c.id);
             occupiedSockets.Add(sa); occupiedSockets.Add(sb); connectionSockets.Add(c.id,(sa,sb));
-            AttachmentGraph.Commit(c); Connections.Add(c); joints.Add(c.id,j); Debug.Log($"METAHACKTHONE_ATTACHED {a.Part.Kind}/{a.Id} to {b.Part.Kind}/{b.Id}"); NotifyTopologyChanged(); return true;
+            AttachmentGraph.Commit(c); Connections.Add(c); joints.Add(c.id,j); Debug.Log($"METAHACKTHONE_ATTACHED {a.Part.Kind}/{a.Id} to {b.Part.Kind}/{b.Id}"); NotifyTopologyChanged();
+            if(aligning) NotifyInteraction(AssemblyInteractionKind.Attach,a.Part,sb.WorldPosition,sb.Normal);
+            return true;
         }
         public bool TryDetachPart(AssemblyPart p)
         {
@@ -461,8 +480,24 @@ namespace PhysicalAssembly
             if(Challenge && !Challenge.CanDetach(p)) { Feedback?.Invoke("Remove an exposed outer part without disconnecting the rest from the core."); return false; }
             if(Rules!=null && !Rules.CanDetach(p)) { Feedback?.Invoke("Remove an exposed outer part without disconnecting the remaining structure."); return false; }
             foreach(var key in holds.Where(kv=>kv.Value.parts.Contains(p)).Select(kv=>kv.Key).ToArray()) Release(key,false);
-            foreach(var c in Connections.Where(c=>c.a.partId==p.InstanceId || c.b.partId==p.InstanceId).ToArray()) RemoveConnection(c.id);
+            var removed=Connections.Where(c=>c.a.partId==p.InstanceId || c.b.partId==p.InstanceId).ToArray();
+            var pose=removed.Length>0?InteractionPose(removed[0]):default;
+            foreach(var c in removed) RemoveConnection(c.id);
+            if(removed.Length>0) NotifyInteraction(AssemblyInteractionKind.Detach,p,pose.position,pose.rotation*Vector3.forward);
             Feedback?.Invoke("Part detached"); return true;
+        }
+        // Separates one part from every neighbour in place, keeping its own internal joints.
+        // Parts beyond it stay joined to each other but are no longer joined through it.
+        public bool TryBreakConnections(AssemblyPart p)
+        {
+            if(!EditingEnabled || !p || IsBusy || !IsAssemblyPart(p) || IsSuspended(p)) return false;
+            if(Rules!=null && !Rules.CanDetach(p)) return false;
+            var removed=Connections.Where(c=>c.a.partId==p.InstanceId || c.b.partId==p.InstanceId).ToArray();
+            if(removed.Length==0) return false;
+            var pose=InteractionPose(removed[0]);
+            foreach(var c in removed) RemoveConnection(c.id,false);
+            NotifyTopologyChanged(); NotifyInteraction(AssemblyInteractionKind.Detach,p,pose.position,pose.rotation*Vector3.forward);
+            return true;
         }
         public void RemoveConnection(string id) => RemoveConnection(id,true);
         void RemoveConnection(string id,bool notify)
@@ -476,6 +511,7 @@ namespace PhysicalAssembly
             if(connectionSockets.Remove(id,out var sockets)) { occupiedSockets.Remove(sockets.a); occupiedSockets.Remove(sockets.b); }
             Connections.RemoveAll(c=>c.id==id); Collisions.Release(id); if(notify) NotifyTopologyChanged();
         }
-        void OnDisable() { ReleaseAll(); StopAllCoroutines(); foreach(var cleanup in alignmentCleanup.ToArray()) cleanup(); reserved.Clear(); }
+        public void CancelAlignments() { StopAllCoroutines(); foreach(var cleanup in alignmentCleanup.ToArray()) cleanup(); reserved.Clear(); }
+        void OnDisable() { ReleaseAll(); CancelAlignments(); }
     }
 }

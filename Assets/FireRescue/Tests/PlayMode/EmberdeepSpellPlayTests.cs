@@ -52,7 +52,8 @@ namespace FireRescue.Tests
         static Vector3 Side(Vector3 direction)
         {var side=Vector3.Cross(Vector3.up,direction);return side.sqrMagnitude<.001f?Vector3.right:side.normalized;}
 
-        [UnityTest] public IEnumerator SyntheticGesturesCastFanBoltAndOrbFromTheirOwnCrystals()
+        // Intent changed (2026-12-03, LoopSpec §3.8): the fan sprays from the gem; the bolt and the orb keep their crystals.
+        [UnityTest] public IEnumerator SyntheticGesturesCastTheFanFromTheGemAndBoltAndOrbFromTheirCrystals()
         {
             yield return Enter();
             var run=game.Run;var arena=game.Arena;float palm=run.MagicWater;
@@ -65,16 +66,17 @@ namespace FireRescue.Tests
             var fanRight=Hand(arena.TransformPoint(new Vector3(-2.4f,4,0)),forward,Vector3.up);
             for(int i=0;i<8;i++)game.SampleSpells(fanLeft,fanRight,.1f);
             Assert.True(game.FanSpell.Ready);Assert.False(game.FanSpell.Active,"One full second is required");
-            yield return null;Assert.False(game.FanSpraying);Assert.AreEqual(fanFull,run.SpellWater(FireEquipmentId.RainFan));
+            yield return null;Assert.False(game.FanSpraying);Assert.AreEqual(palm,run.MagicWater,.01f,"Arming is free");
             for(int i=0;i<3;i++)game.SampleSpells(fanLeft,fanRight,.1f);
             Assert.True(game.FanSpell.Active);
             float until=Time.realtimeSinceStartup+.25f;
             while(Time.realtimeSinceStartup<until)yield return null;
-            Assert.True(game.FanSpraying);Assert.Less(run.SpellWater(FireEquipmentId.RainFan),fanFull);
+            Assert.True(game.FanSpraying);Assert.Less(run.MagicWater,palm,"The gem pays for the fan");
+            Assert.AreEqual(fanFull,run.SpellWater(FireEquipmentId.RainFan),"Not a crystal of its own");
             Assert.AreEqual(FirePhase.Fighting,run.Phase,"The fan was aimed away from the fire");
             game.SampleSpells(fanLeft,Hand(fanRight.Contact,forward,Vector3.up,.95f),.02f);
             Assert.False(game.FanSpell.Active);yield return null;Assert.False(game.FanSpraying);
-            float fanAfter=run.SpellWater(FireEquipmentId.RainFan);yield return null;Assert.AreEqual(fanAfter,run.SpellWater(FireEquipmentId.RainFan),.1f);
+            float fanAfter=run.MagicWater;yield return null;Assert.AreEqual(fanAfter,run.MagicWater,.1f);palm=run.MagicWater;
 
             // WATER BOLT: the left hand points at bare ground; the right fist charges and its opening fires once.
             var origin=arena.TransformPoint(new Vector3(-1,4,0));
@@ -90,6 +92,10 @@ namespace FireRescue.Tests
             Assert.That(run.SpellWater(FireEquipmentId.PulsePistol),Is.EqualTo(boltFull-FireRun.BoltCost(.5f)).Within(.2f),"One release is one shot");
             Assert.AreEqual(orbFull,run.SpellWater(FireEquipmentId.PressureCannon));Assert.AreEqual(palm,run.MagicWater,.5f);
 
+            // The first level carries more fires since cs:457 (the owner's painting): the orb's lesson is the one tree, so the
+            // others go out first and its landing clears the level.
+            for(int i=1;i<run.Trees.Length;i++)if(run.Trees[i].State==TreeState.Burning)run.ApplyWater(run.Trees[i].Position,1000,.01f);
+            for(int i=0;i<run.Grass.Length;i++)if(run.Grass[i].State==TreeState.Burning)run.ApplyWater(run.Grass[i].Position,1000,.01f);
             // WATER ORB: cupped left palm above the burning tree, right fingers beneath it.
             var above=arena.TransformPoint(run.Trees[0].Position+Vector3.up*3);
             var cup=Hand(above,Vector3.up,arena.forward,.35f);
@@ -111,7 +117,8 @@ namespace FireRescue.Tests
             Assert.AreEqual(FirePhase.Cleared,run.Phase,"The dropped orb must land on the tree and save it");
             Assert.False(run.NeedsTutorial(EmberdeepInteractionDemo.Action.Orb),"Putting out a fire with the orb ends its lesson");
             Assert.True(run.NeedsTutorial(EmberdeepInteractionDemo.Action.Bolt),"A shot at bare ground teaches nothing");
-            Assert.True(run.NeedsTutorial(EmberdeepInteractionDemo.Action.Fan));
+            // (2026-12-03) No fan lesson assert: CLOVER MEADOW has several fires now, and the fan's wide footprint (five 8 cm
+            // splashes, packets flying through the trees) reaches one. The fan's lesson is the first-time hint (EmberdeepFanPlayTests).
             // Every fire is out: sparks over the grove and hopping trees.
             Assert.True(game.Celebrating);Assert.True(game.Effects.Celebrating);
             float party=Time.realtimeSinceStartup+.4f;while(Time.realtimeSinceStartup<party)yield return null;
@@ -142,12 +149,14 @@ namespace FireRescue.Tests
                 yield return Hold(.3f,Key.Digit2);Assert.AreEqual(boltFull,run.SpellWater(FireEquipmentId.PulsePistol));Assert.Greater(game.SpellCharge01,0);
                 yield return Hold(.1f);
                 Assert.That(boltFull-run.SpellWater(FireEquipmentId.PulsePistol),Is.InRange(3f,10f));
+                float gem=run.MagicWater;
                 yield return Hold(.3f,Key.Digit3);Assert.True(game.FanSpraying);
-                yield return Hold(.1f);Assert.False(game.FanSpraying);Assert.Less(run.SpellWater(FireEquipmentId.RainFan),fanFull);
+                yield return Hold(.1f);Assert.False(game.FanSpraying);Assert.Less(run.MagicWater,gem,"Key 3 fans from the gem");
+                Assert.AreEqual(fanFull,run.SpellWater(FireEquipmentId.RainFan));
                 yield return Hold(.3f,Key.Digit4);yield return Hold(.1f);
                 Assert.That(orbFull-run.SpellWater(FireEquipmentId.PressureCannon),Is.InRange(8f,28f));
                 Assert.AreEqual(FirePhase.Fighting,run.Phase,"Every shot was aimed at bare ground");
-                for(int i=0;i<40 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
+                for(int i=0;i<80 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
                 Assert.True(run.GemEmpty);float pumped=run.MagicPumped;
                 for(int stroke=0;stroke<2;stroke++){yield return Hold(.1f,Key.R);yield return Hold(.1f);}
                 Assert.AreEqual(2*EmberdeepWaterTuning.StrikeWater,run.MagicPumped-pumped,.01f,"Each R press is one off-beat strike");

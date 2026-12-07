@@ -34,7 +34,7 @@ namespace FireRescue
         public void ConfirmQuit()
         {
             if(!QuitConfirmationOpen || QuitRequested)return;
-            QuitRequested=true;ResetInput();Application.Quit();
+            QuitRequested=true;ResetInput();EmberdeepSession.Quit();
         }
     }
 }

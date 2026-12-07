@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 987230e378e6a9e41910fa76dd5f5758, type: 3}
+  m_Name: EmberdeepLevelOrder
+  m_EditorClassIdentifier: FireRescue.Runtime::FireRescue.EmberdeepLevelOrder
+  Levels:
+  - {fileID: 11400000, guid: 10f185315cfb08d49a9bce7efcd022a2, type: 2}
+  - {fileID: 11400000, guid: 6916181353fbbf240b344fc169eb0739, type: 2}
+  - {fileID: 11400000, guid: cf5c3984d0a7cbd43a84e0398339ffe7, type: 2}
+  - {fileID: 11400000, guid: 34a67f83df80fbf478817229f8187397, type: 2}
+  - {fileID: 11400000, guid: 86fa4c3188f1fe142a738bbb350f6c7c, type: 2}
+  - {fileID: 11400000, guid: 24e3304751f248448a8925b0a54fea94, type: 2}
+  - {fileID: 11400000, guid: 2aaacd2701ba0b046be34518639301a7, type: 2}
+  - {fileID: 11400000, guid: 0a41ce1cfb07ae349be6ed122d20532a, type: 2}
+  - {fileID: 11400000, guid: dd9492690a8e83d43a0ef81e63c6d097, type: 2}
+  - {fileID: 11400000, guid: bc67f0e9bcaac9543b60126bc9fa8d3e, type: 2}

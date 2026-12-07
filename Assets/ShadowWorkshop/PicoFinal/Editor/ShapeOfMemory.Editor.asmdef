@@ -2,8 +2,12 @@
   "name": "ShapeOfMemory.Editor",
   "references": [
     "ShapeOfMemory",
+    "Unity.Localization",
+    "Unity.Localization.Editor",
+    "Unity.TextMeshPro",
     "ShadowWorkshop.Runtime",
-    "PhysicalAssembly.Editor"
+    "PhysicalAssembly.Editor",
+    "ShadowWorkshop.Editor"
   ],
   "includePlatforms": [
     "Editor"

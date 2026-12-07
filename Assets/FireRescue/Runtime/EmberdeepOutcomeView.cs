@@ -62,6 +62,12 @@ namespace FireRescue
         Transform banner,starRow;TextMesh title,subtitle;Renderer board;Material boardMaterial;
         readonly Renderer[] stars=new Renderer[3];
         Material unlit;Mesh starMesh;MaterialPropertyBlock block;
+        // Owner's playtest round 3 (2026-12-05): the rim strip's readouts (EmberdeepRimHud AfterVeil 3100 / TextQueue 3200, the
+        // font shader ignores depth) drew their "0/3" over the banner, which stands nearer the eye. The banner draws after
+        // them: board, frame and stars at BannerQueue, the words at BannerTextQueue, on its own material copies (the frame's
+        // and the font's materials are shared). It never shares the view with the results panel (TickBanner hands over).
+        public const int BannerQueue=3300,BannerTextQueue=3320;
+        Material titleMaterial,subtitleMaterial;readonly List<Material> frameCopies=new List<Material>();
         // Pause panel / level select: 0..1, eased.
         public float Dim {get;set;}
         float dimShown;
@@ -179,7 +185,7 @@ namespace FireRescue
             bool lost=outcome==FirePhase.Lost;var run=game.Run;
             title.text=lost?"FOREST LOST":outcome==FirePhase.Won?"FOREST SAVED":"FIRE OUT"; // §13: 1-2 words, no "!"
             title.color=lost?new Color(1,.55f,.32f):new Color(1,.86f,.42f);
-            subtitle.text=lost?"Too many trees burned":$"SHEEP {run.AnimalsSaved+CelebratingSheep(run)}/{run.Animals.Length}";
+            subtitle.text=lost?"Too many trees burned":$"SHEEP {run.AnimalsSafe}/{run.Animals.Length}";
             subtitle.color=lost?new Color(1,.86f,.78f):new Color(.86f,1,.9f);
             boardMaterial.SetColor("_BaseColor",lost?LossBoard:ClearBoard);boardMaterial.SetColor("_EdgeColor",lost?LossEdge:ClearEdge);
             // §11b: one word over the board; the results panel shows stars, sheep and coins.
@@ -194,7 +200,6 @@ namespace FireRescue
             PoseBanner(0,0);
         }
         // Sheep still in their arrival hop when the fire goes out are as good as saved.
-        static int CelebratingSheep(FireRun run){int n=0;foreach(var a in run.Animals)if(a.State==AnimalState.Celebrating)n++;return n;}
         void TickBanner(float dt)
         {
             if(!BannerVisible)return;
@@ -210,6 +215,7 @@ namespace FireRescue
                 PoseBanner(1,u);return;
             }
             Fit(title,game.Run.SpellMode?TitleHeight*1.4f:TitleHeight,BannerTextWidth);Fit(subtitle,SubtitleHeight,moment==FirePhase.Lost?BannerTextWidth:.26f);
+            KeepOnTop();
             float pop=Mathf.Clamp01(clock/BannerPop);
             PoseBanner(pop,BackOut(pop));
         }
@@ -220,6 +226,25 @@ namespace FireRescue
             banner.position=at;
             if(cam){var look=at-cam.transform.position;if(look.sqrMagnitude>1e-6f)banner.rotation=Quaternion.LookRotation(look,Vector3.up);}
             banner.localScale=Vector3.one*Mathf.Max(.001f,scale);
+        }
+        // The localizer swaps the words' font (and with it the material) per locale: keep a late-queue copy of the one shown.
+        // The carved frame is built with the board; its shared materials get late-queue copies once.
+        void KeepOnTop()
+        {
+            OnTop(title,ref titleMaterial);OnTop(subtitle,ref subtitleMaterial);
+            if(frameCopies.Count>0 || !board)return;
+            foreach(var r in board.GetComponentsInChildren<Renderer>(true))
+            {
+                if(r==board)continue;var shared=r.sharedMaterials;
+                for(int i=0;i<shared.Length;i++)if(shared[i]){var copy=new Material(shared[i]){name=shared[i].name+" (banner)",renderQueue=BannerQueue};frameCopies.Add(copy);shared[i]=copy;}
+                r.sharedMaterials=shared;
+            }
+        }
+        static void OnTop(TextMesh t,ref Material m)
+        {
+            if(!t)return;var f=t.font;if(!f || !f.material)return;var r=t.GetComponent<MeshRenderer>();
+            if(!m || m.mainTexture!=f.material.mainTexture || m.shader!=f.material.shader){if(m)Destroy(m);m=new Material(f.material){name="Outcome banner text",renderQueue=BannerTextQueue};}
+            if(r.sharedMaterial!=m)r.sharedMaterial=m;
         }
         static float BackOut(float u){u=Mathf.Clamp01(u);float c=BannerOvershoot;float v=u-1;return 1+(c+1)*v*v*v+c*v*v;}
         static void Fit(TextMesh text,float height,float width)
@@ -236,15 +261,15 @@ namespace FireRescue
         {
             arena=game.Arena;localizer=game.GetComponent<EmberdeepLocalizedText>();
             var source=Resources.Load<Material>("EmberdeepMenuUnlit");
-            unlit=source?new Material(source){name="Outcome unlit"}:new Material(Shader.Find("Universal Render Pipeline/Unlit")){name="Outcome unlit"};
+            unlit=source?new Material(source){name="Outcome unlit",renderQueue=BannerQueue+5}:new Material(Shader.Find("Universal Render Pipeline/Unlit")){name="Outcome unlit",renderQueue=BannerQueue+5};
             starMesh=StarMesh();
             // Banner (metres, faces the head).
             banner=new GameObject("Outcome banner").transform;banner.SetParent(transform,false);
             var plate=GameObject.CreatePrimitive(PrimitiveType.Cube);plate.name="Outcome banner board";plate.transform.SetParent(banner,false);
             plate.transform.localScale=new Vector3(BannerWidth,BannerHeight,.014f);RemoveCollider(plate);
             EmberdeepForestUi.Apply(plate);board=plate.GetComponent<Renderer>();boardMaterial=board.sharedMaterial;
-            board.shadowCastingMode=ShadowCastingMode.Off;
-            title=Text(banner,"",new Vector3(0,.02f,-.012f),Color.white);
+            board.shadowCastingMode=ShadowCastingMode.Off;if(boardMaterial)boardMaterial.renderQueue=BannerQueue;
+            title=EmberdeepLocalizedText.Title(Text(banner,"",new Vector3(0,.02f,-.012f),Color.white));
             subtitle=Text(banner,"",new Vector3(0,-.036f,-.012f),Color.white);
             starRow=new GameObject("Stars").transform;starRow.SetParent(banner,false);starRow.localPosition=new Vector3(-.11f,-.036f,-.012f);
             for(int i=0;i<3;i++)
@@ -297,6 +322,7 @@ namespace FireRescue
         {
             Restore();
             if(unlit)Destroy(unlit);if(starMesh)Destroy(starMesh);
+            if(titleMaterial)Destroy(titleMaterial);if(subtitleMaterial)Destroy(subtitleMaterial);foreach(var m in frameCopies)if(m)Destroy(m);
             if(veilMaterial)Destroy(veilMaterial);if(veilMesh)Destroy(veilMesh);if(veil)Destroy(veil.gameObject);
         }
     }

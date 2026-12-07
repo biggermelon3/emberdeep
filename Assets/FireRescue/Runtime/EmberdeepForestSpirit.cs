@@ -12,6 +12,8 @@ namespace FireRescue
     // Voice: two AudioSources so a line's reverb tail rings on under the next; its own volume is SOUND, and every other
     // sound ducks while it speaks (EmberdeepAudioSettings.SetDuck). The line clock, not the AudioSource, decides when a
     // line is said, so a missing clip, a silent test run or a paused headset never stalls the tutorial.
+    // A line with no recording (a drafted line: the fan lesson, the finale; owner's playtest 2026-12-05, T2) is subtitles
+    // only: nothing ducks, since nothing speaks, and the orb pulses gently with the cards instead of the voice.
     // Subtitles: the English card is translated through the camp's EmberdeepLocalizedText (Translations.tsv rows), then
     // wrapped (balanced lines; CJK by characters).
     // Owner's headset test (2026-11-22). Three changes:
@@ -46,6 +48,8 @@ namespace FireRescue
         public EmberdeepSpiritLine Line {get;private set;}
         public float LineTime {get;private set;}
         public bool Speaking=>Line!=null;
+        // Speaking a line that has its recording (silent test runs included, VoiceSpeed): only then do other sounds duck.
+        public bool Voiced=>Line!=null && voiced;
         // Speaking, or keeping quiet for the line's PauseAfter: no new line starts.
         public bool Busy=>Line!=null || pause>0;
         public float PauseLeft=>pause;
@@ -77,7 +81,7 @@ namespace FireRescue
         AudioClip lineClip;
         Vector3 leaveFrom;
         string shownCard,shownLocale;
-        bool paused,built;
+        bool paused,built,voiced;
 
         void Build()
         {
@@ -122,6 +126,15 @@ namespace FireRescue
         void Awake()=>Build();
 
         // ---- Presence ----------------------------------------------------------------------------------------------
+        // The Plan intro's grey-out (FireRescueGame.Spirit.cs) lays the board's dim veil (queue 3000) under the spirit, which
+        // hovers about at its height: the subtitle band then draws after the veil (same queue, BandOrder over the veil's 0)
+        // so the subtitles stay bright. Off: the band's own 2999.
+        public bool OverVeil {get;private set;}
+        public void SetOverVeil(bool on)
+        {
+            Build();if(on==OverVeil)return;OverVeil=on;
+            if(bandMaterial)bandMaterial.renderQueue=on?3000:2999;else if(panelFx!=null)panelFx.Material.renderQueue=on?3000:2995;
+        }
         public void Appear(){Build();Phase=State.Arriving;phaseTime=0;trail.Clear();dust.Clear();alpha=0;}
         public void Leave()
         {
@@ -135,15 +148,15 @@ namespace FireRescue
         {
             Build();if(line==null)return;
             Line=line;LineTime=0;hold=0;pause=0;LinesStarted++;Card=line.CardAt(0);lineClip=null;
-            if(VoiceSpeed!=1)return;
-            var clip=Clip(line);if(!clip)return;
+            var clip=Clip(line);voiced=clip;
+            if(VoiceSpeed!=1 || !clip)return;
             source=(source+1)%sources.Length;var s=sources[source];
             s.Stop();s.clip=clip;s.volume=EmberdeepAudioSettings.Sfx;s.Play();if(paused)s.Pause();lineClip=clip;
         }
         // Stops at once (SKIP, leaving the camp).
         public void Silence()
         {
-            Line=null;Card=null;hold=0;Level=0;pause=0;lineClip=null;
+            Line=null;Card=null;hold=0;Level=0;pause=0;lineClip=null;voiced=false;
             foreach(var s in sources)if(s){s.Stop();s.clip=null;}
             if(subtitleRoot)subtitleRoot.gameObject.SetActive(false);
         }
@@ -194,11 +207,13 @@ namespace FireRescue
                 if(pause>0)pause=Mathf.Max(0,pause-dt*VoiceSpeed);
                 if(hold>0){hold-=dt;if(hold<=0)Card=null;}
             }
-            // The orb swells with the voice: the playing source's level, or a stand-in pulse when silent (tests).
+            // The orb swells with the voice: the playing source's level, or a stand-in pulse when silent (tests, a line with
+            // no recording).
             float target=0;
             if(Line!=null)
             {
-                if(VoiceSpeed==1 && sources[source] && sources[source].isPlaying)
+                if(!voiced)target=.35f+.2f*Mathf.Sin(LineTime/Mathf.Max(VoiceSpeed,1e-3f)*9);
+                else if(VoiceSpeed==1 && sources[source] && sources[source].isPlaying)
                 {
                     sources[source].GetOutputData(samples,0);float sum=0;foreach(var v in samples)sum+=v*v;
                     float db=20*Mathf.Log10(Mathf.Sqrt(sum/samples.Length)+1e-6f);target=Mathf.Clamp01((db+42)/30);
@@ -210,7 +225,7 @@ namespace FireRescue
         float duck=1;
         void TickDuck(float dt)
         {
-            float target=Speaking?Duck:1;
+            float target=Voiced?Duck:1;
             duck=Mathf.MoveTowards(duck,target,dt*(1-Duck)/(target<duck?DuckAttack:DuckRelease));
             EmberdeepAudioSettings.SetDuck(duck);
         }

@@ -8,12 +8,12 @@ namespace PhysicalAssembly.Editor
 {
     public static class GravityGarageEditor
     {
-        [MenuItem("MetaHackthone/Design Mode/" + DesignLevelCatalog.Level1Title)]
-        public static void Play() => Launch(DesignLevelId.GravityGarage);
-        [MenuItem("MetaHackthone/Design Mode/" + DesignLevelCatalog.Level2Title)]
-        public static void PreviewLevel2() => Launch(DesignLevelId.WaterfallValley);
-        [MenuItem("MetaHackthone/Design Mode/" + DesignLevelCatalog.Level1Title,true)]
-        [MenuItem("MetaHackthone/Design Mode/" + DesignLevelCatalog.Level2Title,true)]
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level2Title)]
+        public static void Play() => FiveCourseAuthoring.Open(2);
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level3Title)]
+        public static void PreviewLevel2() => FiveCourseAuthoring.Open(3);
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level2Title,true)]
+        [MenuItem("MetaHackathon/Design Mode/" + DesignLevelCatalog.Level3Title,true)]
         static bool CanLaunch() => !EditorApplication.isPlayingOrWillChangePlaymode;
 
         static void Launch(DesignLevelId level)

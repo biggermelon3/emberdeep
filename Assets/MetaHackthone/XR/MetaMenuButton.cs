@@ -51,10 +51,10 @@ namespace PhysicalAssembly.MetaXR
 
         void HandlePointer(PointerEvent evt)
         {
-            var palm=workshop && workshop.Downhill?workshop.Downhill.PalmMenu:null;
-            if(palm && palm.Owns(button) && (!palm.CanPress || !input || !input.IsRightPoke(evt.Identifier))) return;
+            // Release/cancel events must still clear state while selection is blocked.
             switch(evt.Type)
             {
+                // Hover is tracked even while presses are blocked; feedback hides it until the button is available again.
                 case PointerEventType.Hover: hovering.Add(evt.Identifier); break;
                 case PointerEventType.Unhover: hovering.Remove(evt.Identifier); break;
                 case PointerEventType.Select:
@@ -64,7 +64,18 @@ namespace PhysicalAssembly.MetaXR
                 case PointerEventType.Cancel:
                     hovering.Remove(evt.Identifier); selecting.Remove(evt.Identifier); break;
             }
-            feedback?.Invoke(hovering.Count>0,selecting.Count>0);
+            feedback?.Invoke(hovering.Count>0 && Available,selecting.Count>0);
+        }
+        bool Available=>canPress==null || canPress();
+        bool wasAvailable=true;
+        void Update()
+        {
+            // Clearing hover here (as before) left a button that had just been pressed looking dead: the ray never
+            // re-raises Hover while it stays on the button, so the highlight only came back after leaving and re-entering.
+            bool available=Available;
+            if(!available) { selecting.Clear(); feedback?.Invoke(false,false); }
+            else if(!wasAvailable) feedback?.Invoke(hovering.Count>0,selecting.Count>0);
+            wasAvailable=available;
         }
         void OnDisable()
         {

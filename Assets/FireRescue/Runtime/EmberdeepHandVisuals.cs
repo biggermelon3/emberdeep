@@ -51,12 +51,27 @@ namespace FireRescue
         {get{int count=0;foreach(var item in visuals)if(item.Presentation!=null && item.Presentation.Hidden)count++;return count;}}
         // Tests and tools: the runtime's own tracking for a hand chain (EmberdeepHandSight.RawTracked by default).
         public System.Func<IHand,bool> RawTracking {get;set;}
+        // Tutorial ghosts (EmberdeepGhostHand) clone the player's own rig hand from the latest visuals that bound one.
+        public static EmberdeepHandVisuals Latest {get;private set;}
+        public HandVisual SourceHand(bool left)
+        {
+            foreach(var item in visuals)
+            {
+                var visual=item.Hand;if(!visual)continue;
+                if(visual.Hand is Component c && c.GetComponent<FromHandPrefabDataSource>())continue;
+                // A desktop session's rig never wakes, so its HandVisual has no IHand yet: its name says the side.
+                bool isLeft=visual.Hand!=null?visual.Hand.Handedness==Handedness.Left:visual.name.IndexOf("Left",System.StringComparison.OrdinalIgnoreCase)>=0;
+                if(isLeft==left)return visual;
+            }
+            return null;
+        }
 
         // Whether hand `left` (0 left, 1 right in gameplay) is in view for INPUT this frame: the chain gives a hand and the
         // runtime itself tracks it, with EmberdeepSightGate's short grace (the ISDK chain bridges a lost hand at its
         // last pose, EmberdeepHandSight). Drawing uses the raw state and EmberdeepLostHand's freeze instead.
         public bool Seen(bool left)
         {
+            if (provider && provider.ReadController(left,out _)) return true;
             int i=left?0:1;
             if(sightFrame[i]==Time.frameCount)return sightGates[i].Seen;
             sightFrame[i]=Time.frameCount;
@@ -119,8 +134,10 @@ namespace FireRescue
                     renderers[i].sharedMaterials=replacement;
                 }
                 // Quest's OVR skeleton is the mesh's own; the portable UnityXR (PICO) rig reports the
-                // runtime's skeleton at real hand size, so its palm is fitted to the tracked knuckles.
-                item.Presentation=new EmberdeepHandPresentation(hand,material,!hand.GetComponentInParent<OVRCameraRig>(true));
+                // runtime's skeleton at real hand size, so its palm is fitted to the tracked knuckles. A rig that already
+                // carries the shared fit (PicoHandFit, Docs/PicoHandFit.md) hands over a fitted skeleton: fitting it again
+                // would stack.
+                item.Presentation=new EmberdeepHandPresentation(hand,material,!hand.GetComponentInParent<OVRCameraRig>(true) && !PhysicalAssembly.MetaXR.PicoHandFit.For(hand));
                 // Leather-strapped fleece cuff from the Blender kit closes the open wrist of the SDK mesh.
                 item.Cuff=art?art.Create("GloveCuff",transform,Vector3.zero):null;
                 if(item.Cuff)
@@ -136,6 +153,7 @@ namespace FireRescue
                 visuals.Add(item);
             }
             SuppressNativeRayVisuals(rig);
+            if(visuals.Count>0)Latest=this;
             ApplyOcclusion();UpdateVisibility();
         }
 
@@ -179,13 +197,32 @@ namespace FireRescue
             foreach(var item in visuals)
             {
                 if(!item.Hand || item.Hand.Hand==null || (item.Hand.Hand.Handedness==Handedness.Left)!=left || item.Presentation==null || !item.Presentation.HasPose)continue;
-                var wrist=item.Presentation.DisplayJoint(HandJointId.HandWristRoot);var middle=item.Presentation.DisplayJoint(HandJointId.HandMiddle1);
-                if(!wrist || !middle)continue;
-                var distal=middle.position-wrist.position;var palmar=wrist.rotation*(left?Constants.LeftPalmar:Constants.RightPalmar);
-                if(Vector3.Cross(distal,palmar).sqrMagnitude<.000001f)continue;
-                pose=new Pose((wrist.position+middle.position)*.5f,Quaternion.LookRotation(distal,palmar));return true;
+                if(DisplayPalm(item.Presentation,left,out pose))return true;
             }
             return false;
+        }
+        // The drawn copy of hand `left` once it has a pose (null before): the hand gem sits on its glove (EmberdeepManaCrystal).
+        public EmberdeepHandPresentation DisplayHand(bool left)
+        {
+            foreach(var item in visuals)
+                if(item.Hand && item.Hand.Hand!=null && (item.Hand.Hand.Handedness==Handedness.Left)==left && item.Presentation!=null && item.Presentation.HasPose)
+                    return item.Presentation;
+            return null;
+        }
+        // The tracked palm frame of a drawn hand: centred between the wrist and the middle knuckle, aimed along the hand
+        // (EmberdeepManaCrystal.HandAxis). It follows the tracked knuckles, as the glove cuff does.
+        public static bool DisplayPalm(EmberdeepHandPresentation hand,bool left,out Pose pose)
+        {
+            pose=default;if(hand==null)return false;
+            var wrist=hand.DisplayJoint(HandJointId.HandWristRoot);var middle=hand.DisplayJoint(HandJointId.HandMiddle1);
+            if(!wrist || !middle)return false;
+            var index=hand.DisplayJoint(HandJointId.HandIndex1);var ring=hand.DisplayJoint(HandJointId.HandRing1);
+            var little=hand.DisplayJoint(HandJointId.HandPinky1);
+            var palmar=wrist.rotation*(left?Constants.LeftPalmar:Constants.RightPalmar);
+            var distal=index && ring && little?EmberdeepManaCrystal.HandAxis(wrist.position,index.position,middle.position,ring.position,little.position,palmar)
+                :middle.position-wrist.position;
+            if(Vector3.Cross(distal,palmar).sqrMagnitude<.000001f)return false;
+            pose=new Pose((wrist.position+middle.position)*.5f,Quaternion.LookRotation(distal,palmar));return true;
         }
         void LateUpdate(){ApplyOcclusion();Contacts.Prepare();UpdateVisibility();}
         void UpdateVisibility()
@@ -229,7 +266,11 @@ namespace FireRescue
                     if(worn && !item.Presentation.Frozen && item.Presentation.TryGetWristFrame(out var wrist))
                     {
                         item.Cuff.SetPositionAndRotation(wrist.position,wrist.rotation);
-                        var root=item.Presentation.DisplayRoot;if(root)item.Cuff.localScale=Vector3.one*Mathf.Abs(root.lossyScale.x)*item.Presentation.PalmScale/Mathf.Max(1e-5f,Mathf.Abs(transform.lossyScale.x));
+                        // The drawn hand's size, as the gem's (TryGetGloveBack: the wrist's scale, so ISDK's hand scale on the hand's
+                        // Root child and PICO's palm fit both count); the DisplayRoot x PalmScale fallback misses ISDK's.
+                        var root=item.Presentation.DisplayRoot;
+                        float size=item.Presentation.TryGetGloveBack(isLeft,out _,out float drawn)?drawn:root?Mathf.Abs(root.lossyScale.x)*item.Presentation.PalmScale:0;
+                        if(size>0)item.Cuff.localScale=Vector3.one*size/Mathf.Max(1e-5f,Mathf.Abs(transform.lossyScale.x));
                     }
                 }
             }
@@ -265,6 +306,7 @@ namespace FireRescue
         void OnDestroy()=>ReleaseBindings();
         void ReleaseBindings()
         {
+            if(Latest==this)Latest=null;
             foreach(var item in visuals)
             {
                 item.Presentation?.Dispose();

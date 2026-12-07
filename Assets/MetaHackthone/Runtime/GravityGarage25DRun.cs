@@ -114,14 +114,15 @@ namespace PhysicalAssembly
             if(!DrillActive(part)||!Course.Sandstone||!Course.Sandstone.activeSelf)return;
             var collider=Course.Sandstone.GetComponent<Collider>();bool hit=(collider.ClosestPoint(to)-to).sqrMagnitude<=radius*radius;
             var delta=to-from;if(!hit&&delta.sqrMagnitude>0)foreach(var contact in Physics.SphereCastAll(from,radius,delta.normalized,delta.magnitude))if(contact.collider==collider){hit=true;break;}
-            if(hit){Course.Sandstone.SetActive(false);Course.gameObject.AddComponent<SandboxDrillBurst>().Begin(to,Course.WorldScale);}
+            if(hit){var feedback=SandboxPresentation.For(part);var point=collider.ClosestPoint(to);Course.Sandstone.SetActive(false);if(feedback)feedback.DrillContact(part,point,(from-to).normalized);else Course.gameObject.AddComponent<SandboxDrillBurst>().Begin(to,Course.WorldScale);}
         }
         void FixedUpdate()
         {
             if(!Course||!Core||Paused||Stage==Garage25DStage.Ready||Finished)return;
             float root=Mathf.Sqrt(Course.WorldScale),dt=Time.fixedDeltaTime/root;Elapsed+=dt;
             if(Stage==Garage25DStage.Pipe){pipeTime+=dt;Progress=55+10*Mathf.Clamp01(pipeTime/1.08f);if(pipeTime>=1.08f)ExitPipe();return;}
-            if(Course.Water && Course.Water.CheckContact(parts.SelectMany(a=>a.Bodies).SelectMany(b=>b.Colliders))) { Finish(false,"Vehicle fell into the water.");return; }
+            var feedback=Core.GetComponent<SandboxBodyAudio>()?.Presentation;
+            if(Course.Water && Course.Water.CheckContact(parts.SelectMany(a=>a.Bodies).SelectMany(b=>b.Colliders),!feedback)) { if(feedback)feedback.Emit(SandboxSoundCue.Splash,Course.Water.ContactPoint,Core.GetComponent<AssemblyBody>().Part,Course.transform.up);Finish(false,"Vehicle fell into the water.");return; }
             var p=Course.Coordinates(Core.position);Speed=Core.linearVelocity.magnitude/root;MaxSpeed=Mathf.Max(MaxSpeed,Speed);MinSpeed=Mathf.Min(MinSpeed,Speed);
             bool upright=Vector3.Dot(Core.rotation*Vector3.up,Course.transform.up)>.75f && Vector3.Dot(Core.rotation*Vector3.forward,Course.transform.right)>0;
             bool supported=contacts.Count(c=>c.Supported)>=2;

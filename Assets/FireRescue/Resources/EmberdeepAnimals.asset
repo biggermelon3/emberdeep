@@ -1,0 +1,171 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 691af777dae524646988cd0cc6f7fdaa, type: 3}
+  m_Name: EmberdeepAnimals
+  m_EditorClassIdentifier: FireRescue.Runtime::FireRescue.EmberdeepAnimalKit
+  Kinds:
+  - Animal: 0
+    Model: {fileID: 919132149155446097, guid: 81b5070a5b00b5b4b9595a357d1dd46a, type: 3}
+    Material: {fileID: 2100000, guid: 48dc31c364ed9e347b5edbb962c442a1, type: 2}
+    Clips:
+    - {fileID: 6720303635017113406, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -2597794908530434257, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -3978480390344217146, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 4348485665485846014, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 2530875414512321751, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -4917721445252819994, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -4506558747437489242, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -1304387373167265313, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -5624545281902316504, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 345275505875579249, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 7349504748338987087, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 5539831331247536789, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -2341027594253812581, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 5522812681064789136, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 1970460594263377210, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: -6333163131637793548, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 5414490534771693905, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    - {fileID: 2667949614841947897, guid: ccd81453b9055324d96cd0d509a5be6d, type: 3}
+    Size: 1
+    Voice: {fileID: 8300000, guid: b52afbc048eb0464ba987e8f440df09e, type: 3}
+    Alarm: {fileID: 0}
+    Pet: {fileID: 0}
+  - Animal: 1
+    Model: {fileID: 919132149155446097, guid: e476a17b99c261a478bf253e23e46c0a, type: 3}
+    Material: {fileID: 2100000, guid: 2d2bb12bc2542b8498430fa9f8167481, type: 2}
+    Clips:
+    - {fileID: 6720303635017113406, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -2597794908530434257, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -3978480390344217146, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 4348485665485846014, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 2530875414512321751, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -4917721445252819994, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -4506558747437489242, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -1304387373167265313, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -5624545281902316504, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 345275505875579249, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 7349504748338987087, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 5539831331247536789, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -2341027594253812581, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 5522812681064789136, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 1970460594263377210, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: -6333163131637793548, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 5414490534771693905, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    - {fileID: 2667949614841947897, guid: 00af9867a914eb2469537fd80777d45c, type: 3}
+    Size: 1
+    Voice: {fileID: 8300000, guid: b80993e8143e348408e73e765c135858, type: 3}
+    Alarm: {fileID: 0}
+    Pet: {fileID: 0}
+  - Animal: 2
+    Model: {fileID: 919132149155446097, guid: 8f7658c20c2fbcc44b7790ec8d335993, type: 3}
+    Material: {fileID: 2100000, guid: 5fe4169ea800f9943ae6d13378d1008c, type: 2}
+    Clips:
+    - {fileID: 6720303635017113406, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -2597794908530434257, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -3978480390344217146, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 4348485665485846014, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 2530875414512321751, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -4917721445252819994, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -4506558747437489242, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -1304387373167265313, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -5624545281902316504, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 345275505875579249, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 7349504748338987087, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 5539831331247536789, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -2341027594253812581, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 5522812681064789136, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 1970460594263377210, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: -6333163131637793548, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 5414490534771693905, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    - {fileID: 2667949614841947897, guid: 5d2690d3bc240134092bf4762d22bea2, type: 3}
+    Size: 0.95
+    Voice: {fileID: 8300000, guid: 42ed7abb03c681c4998e87ff131e2aa8, type: 3}
+    Alarm: {fileID: 0}
+    Pet: {fileID: 0}
+  - Animal: 3
+    Model: {fileID: 919132149155446097, guid: bf2b83e74643430429496c06aaa307f3, type: 3}
+    Material: {fileID: 2100000, guid: cf0f82ac24c9c414bb03e1cfd67405ab, type: 2}
+    Clips:
+    - {fileID: 6720303635017113406, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -2597794908530434257, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -3978480390344217146, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 4348485665485846014, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 2530875414512321751, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -4917721445252819994, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -4506558747437489242, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -1304387373167265313, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -5624545281902316504, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 345275505875579249, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 7349504748338987087, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 5539831331247536789, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -2341027594253812581, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 5522812681064789136, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 1970460594263377210, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: -6333163131637793548, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 5414490534771693905, guid: eb360827a87f48540949094ec6328842, type: 3}
+    - {fileID: 2667949614841947897, guid: eb360827a87f48540949094ec6328842, type: 3}
+    Size: 1.1
+    Voice: {fileID: 8300000, guid: 05b929e788dde18458289bfe92c2848c, type: 3}
+    Alarm: {fileID: 0}
+    Pet: {fileID: 0}
+  - Animal: 4
+    Model: {fileID: 919132149155446097, guid: 9ee570d1225fbc745959c92d0b083a24, type: 3}
+    Material: {fileID: 2100000, guid: 7f97d08911160af44a161d4f248639de, type: 2}
+    Clips:
+    - {fileID: 6720303635017113406, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -2597794908530434257, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -3978480390344217146, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 4348485665485846014, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 2530875414512321751, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -4917721445252819994, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -4506558747437489242, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -1304387373167265313, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -5624545281902316504, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 345275505875579249, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 7349504748338987087, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 5539831331247536789, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -2341027594253812581, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 5522812681064789136, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 1970460594263377210, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: -6333163131637793548, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 5414490534771693905, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    - {fileID: 2667949614841947897, guid: e70c26669d1589e41881bd0d3e3b155e, type: 3}
+    Size: 1
+    Voice: {fileID: 8300000, guid: 0fd22980a6cd7bc44ac15bc7d40c9662, type: 3}
+    Alarm: {fileID: 0}
+    Pet: {fileID: 0}
+  - Animal: 5
+    Model: {fileID: 919132149155446097, guid: 2ca04afc87eeec94cbcc9586c95e041c, type: 3}
+    Material: {fileID: 2100000, guid: 78de3cbe7c6505546b4e8d2f653f4ec5, type: 2}
+    Clips:
+    - {fileID: 6720303635017113406, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -2597794908530434257, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -3978480390344217146, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 4348485665485846014, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 2530875414512321751, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -4917721445252819994, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -4506558747437489242, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -1304387373167265313, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -5624545281902316504, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 345275505875579249, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 7349504748338987087, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 5539831331247536789, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -2341027594253812581, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 5522812681064789136, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 1970460594263377210, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: -6333163131637793548, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 5414490534771693905, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    - {fileID: 2667949614841947897, guid: 6ed43ec9e5144aa4a8a6ed6ad3791015, type: 3}
+    Size: 1
+    Voice: {fileID: 8300000, guid: b920b156093238a4fb2763041b67bd84, type: 3}
+    Alarm: {fileID: 0}
+    Pet: {fileID: 0}

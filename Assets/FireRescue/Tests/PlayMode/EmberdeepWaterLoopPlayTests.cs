@@ -78,10 +78,12 @@ namespace FireRescue.Tests
             var tree=game.Arena.TransformPoint(run.Trees[0].Position);var pointer=(Vector2)camera.WorldToScreenPoint(tree);
             yield return Frames(3,pointer);
             Assert.True(game.ManaCrystal.gameObject.activeInHierarchy,"Desktop shows the gem in view");
-            Assert.True(game.AimVfx.LastHasImpact,"The aim marks the first surface the water hits");
-            Assert.GreaterOrEqual(game.AimVfx.LastCrownCount,1,"The aimed tree's crown is highlighted");
+            Assert.True(game.AimVfx.LastHasImpact,"The aim marks where the water lands");
+            // Owner 2026-12-03: the aim is the board behind the tree; no aim ring round the crown. 2026-12-05 (round 2): no
+            // splash circle; ground marks under what the shot waters.
+            Assert.Zero(EmberdeepPalmAimPlayTests.Unexplained(game.AimVfx,game.Arena),"no aim ring");EmberdeepPalmAimPlayTests.MarksMatchTheShot(game);
             Assert.True(game.AimVfx.GetComponent<Renderer>().enabled);
-            for(int i=0;i<40 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
+            for(int i=0;i<80 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
             Assert.True(run.GemEmpty);
             // The shown level drains at 2.5/s, so the gem dulls a moment after it is really empty.
             float wait=Time.realtimeSinceStartup+2;
@@ -115,7 +117,7 @@ namespace FireRescue.Tests
         [UnityTest] public IEnumerator RhythmBonusOnlyLandsOnTheBeatAndCanBeSwitchedOff()
         {
             yield return Enter();
-            var run=game.Run;for(int i=0;i<40 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
+            var run=game.Run;for(int i=0;i<80 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
             Assert.True(Hammer(0));Assert.AreEqual(EmberdeepWaterTuning.StrikeWater,run.MagicWater,.01f,"The first strike sets the beat");
             Assert.True(game.PumpRhythm.Active(Time.unscaledTimeAsDouble));
             Assert.AreEqual(EmberdeepPumpGrade.Plain,game.Pump.LastGrade,"The strike that starts a beat is neither good nor off");
@@ -175,7 +177,7 @@ namespace FireRescue.Tests
         [UnityTest] public IEnumerator PumpingTheGemFullRaisesTheFillToneAndChimesOnce()
         {
             yield return Enter();
-            var run=game.Run;for(int i=0;i<40 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
+            var run=game.Run;for(int i=0;i<80 && !run.GemEmpty;i++)run.TickMagic(.1f,true,true);
             float wait=Time.realtimeSinceStartup+2;
             while(game.GemDisplayFill>.01f && Time.realtimeSinceStartup<wait)yield return null;
             int full=game.WaterAudio.FullChimes;float loud=0,lowPitch=9,highPitch=0;

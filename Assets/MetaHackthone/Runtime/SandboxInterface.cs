@@ -85,7 +85,7 @@ namespace PhysicalAssembly
                 NextLevelButton.transform.localScale=owner.RetryButton.transform.localScale;
                 SetNextLevelAvailable(false);
             }
-            if(level.SandboxPolish) foreach(var tile in LeftPanel.GetComponentsInChildren<FloatingStartButton>(true)) tile.ConfigurePalmTile();
+            LeftPanel.gameObject.SetActive(true);
             FitActionPanel(BuildActions.gameObject.activeSelf);
             RefreshCourseCard();
             if(layout.Menu) layout.Menu.gameObject.SetActive(false);
@@ -118,7 +118,7 @@ namespace PhysicalAssembly
         }
         public void Place(Vector3 assemblyPosition,Quaternion frameRotation)
         {
-            Root.SetPositionAndRotation(assemblyPosition+frameRotation*WorkbenchOffset,frameRotation);
+            Root.SetPositionAndRotation(assemblyPosition+frameRotation*WorkbenchOffset*(presentation.GetComponent<SandboxLevelLayout>() is SandboxLevelLayout groups?groups.BuildingScale:1f),frameRotation);
         }
         public void SetBuilding(bool building)
         {

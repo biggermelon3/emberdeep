@@ -14,9 +14,11 @@ namespace ShapeOfMemory
     {
         // Held: the tip's spring to the hand; the root's spring to (tip - MaxBend); the most it bends however fast the
         // hand goes (a hand sweeping fast swings the page rather than whipping it into a curl).
-        public const float TipOmega=20,RootOmega=18,RootDamping=.9f,MaxBend=.2f,BendLimit=.32f;
-        // Free: pull toward the goal (progress/s²), drag, the tip's bend spring to the root, how much each bounces off a wall.
-        public const float Fall=8,TipFall=8.5f,RootDrag=.5f,TipDrag=4,BendSpring=80,BendDamping=12,RootBounce=.08f,TipBounce=.15f;
+        // 2026-11-08: 5% softer than the tuned paper (bends .2/.32, spring 80/12), on the user's word "a bit too rigid".
+        public const float TipOmega=20,RootOmega=18,RootDamping=.9f,MaxBend=.21f,BendLimit=.336f;
+        // Free: pull toward the goal (progress/s²), drag, the tip's bend spring to the root (damping kept at the same
+        // ratio), how much each bounces off a wall.
+        public const float Fall=8,TipFall=8.5f,RootDrag=.5f,TipDrag=4,BendSpring=76,BendDamping=11.7f,RootBounce=.08f,TipBounce=.15f;
         // A tap: the corner lifted this much further by a virtual hand over this long, accelerating, then let go.
         public const float AutoLift=.3f,AutoLiftSeconds=.2f;
         // Let go: it turns if the corner-weighted progress, looked ahead by its speed, reaches Finish. A page standing on the

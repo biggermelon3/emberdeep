@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 namespace ShapeOfMemory
 {
     // The player's hands as the runtime tracks them: a slim bone between every pair of joints, a small ball on each
-    // knuckle and glowing index and thumb tips that brighten as a pinch closes. Drawn straight from the joint positions,
+    // knuckle and glowing (aqua, dark-rimmed) index and thumb tips that brighten as a pinch closes. Drawn straight from the joint positions,
     // nothing retargeted, so it sits wherever the tracking does. Used on the Pico rig instead of the SDK's skinned hand,
     // whose mesh is fitted to Meta's skeleton and sat off the real hands there; passthrough shows the real hand around
     // the slim bones.
@@ -39,12 +39,13 @@ namespace ShapeOfMemory
         public static MemoryHands Add(GameObject host,MetaShadowPlayer player,Material bone,Material glow,List<Object> owned)
         {
             var hands=host.AddComponent<MemoryHands>();hands.player=player;
-            var boneMaterial=new Material(bone){name="Memory hand bone"};boneMaterial.SetColor("_BaseColor",new Color(.86f,.90f,.88f));owned.Add(boneMaterial);
-            var tipMaterial=new Material(glow){name="Memory hand tip"};tipMaterial.SetColor("_BaseColor",MemoryUi.Mint);owned.Add(tipMaterial);
-            for(int h=0;h<2;h++)hands.views[h]=Build(host.transform,h==0?"Left hand":"Right hand",boneMaterial,tipMaterial);
+            var boneMaterial=new Material(bone){name="Memory hand bone"};boneMaterial.SetColor("_BaseColor",MemoryPalette.Moonlight);owned.Add(boneMaterial);
+            var tipMaterial=new Material(glow){name="Memory hand tip"};tipMaterial.SetColor("_BaseColor",MemoryPalette.AquaIdle);owned.Add(tipMaterial);
+            var rim=MemoryUi.Rim(glow,owned);
+            for(int h=0;h<2;h++)hands.views[h]=Build(host.transform,h==0?"Left hand":"Right hand",boneMaterial,tipMaterial,rim);
             return hands;
         }
-        static HandView Build(Transform parent,string name,Material bone,Material tip)
+        static HandView Build(Transform parent,string name,Material bone,Material tip,Material rim)
         {
             var view=new HandView{root=new GameObject(name).transform};view.root.SetParent(parent,false);
             foreach(var chain in Chains)for(int i=0;i<chain.Length;i++)
@@ -54,6 +55,8 @@ namespace ShapeOfMemory
                 {
                     bool fingertip=id==HandJointId.HandIndexTip||id==HandJointId.HandThumbTip;
                     var ball=Part(PrimitiveType.Sphere,id.ToString(),view.root,fingertip?tip:bone);ball.localScale=Vector3.one*(fingertip?Tip:Knuckle);view.joints[id]=ball;
+                    // A glowing tip's dark rim (an inverted hull RimWidth larger all round).
+                    if(fingertip)Part(PrimitiveType.Sphere,"Rim",ball,rim).localScale=Vector3.one*(1+2*MemoryPalette.RimWidth/Tip);
                     if(id==HandJointId.HandIndexTip)view.index=ball.GetComponent<Renderer>();
                     if(id==HandJointId.HandThumbTip)view.thumb=ball.GetComponent<Renderer>();
                 }
@@ -74,7 +77,7 @@ namespace ShapeOfMemory
             for(int h=0;h<2;h++)
             {
                 var view=views[h];var hand=player?player.TrackedHand(h==0):null;
-                bool shown=hand&&Read(hand);view.root.gameObject.SetActive(shown);if(!shown)continue;
+                bool shown=hand&&player.Seen(h==0)&&Read(hand);view.root.gameObject.SetActive(shown);if(!shown)continue;
                 foreach(var pair in view.joints)pair.Value.position=at[pair.Key];
                 foreach(var (from,to,bone) in view.bones)
                 {
@@ -82,9 +85,9 @@ namespace ShapeOfMemory
                     bone.position=(a+b)*.5f;bone.rotation=length>1e-5f?Quaternion.FromToRotation(Vector3.up,axis):Quaternion.identity;
                     bone.localScale=new Vector3(Bone,Mathf.Max(length*.5f,Bone*.5f),Bone);
                 }
-                // The pinching tips light up as they close (2.8 cm is where a pinch registers).
+                // The pinching tips brighten from aqua Idle to Grab as they close (2.8 cm is where a pinch registers).
                 float closing=Mathf.InverseLerp(.06f,.028f,Vector3.Distance(at[HandJointId.HandIndexTip],at[HandJointId.HandThumbTip]));
-                block??=new MaterialPropertyBlock();block.SetColor("_BaseColor",Color.Lerp(MemoryUi.Mint,Color.white,closing));
+                block??=new MaterialPropertyBlock();block.SetColor("_BaseColor",Color.Lerp(MemoryPalette.AquaIdle,MemoryPalette.AquaGrab,closing));
                 view.index.SetPropertyBlock(block);view.thumb.SetPropertyBlock(block);
             }
         }

@@ -23,7 +23,10 @@ namespace PhysicalAssembly
                 float width=.23f/.38f*u*scale;
                 var hub=Body(root,"hub",.04f); part.MainBody=hub;
                 Shape(hub,"Hub",Cylinder(radius*.35f,width*.96f),gold,true);
+                // Both hub faces mount, so a wheel snaps from whichever side is presented without a 180-degree turn.
+                // "mount" keeps its id and pose, so saved constructions restore unchanged.
                 PartFactory.Socket(hub,"mount",Vector3.left*width*.5f,Vector3.left,"grid",Vector3.up);
+                PartFactory.Socket(hub,"mount_opposite",Vector3.right*width*.5f,Vector3.right,"grid",Vector3.up);
                 var tire=Body(root,"tire",.12f);
                 tire.Attachable=false;
                 var shape=Shape(tire,"Rubber tire",Ring(radius,radius*.39f,width),new Color(.07f,.09f,.12f),true);
@@ -59,6 +62,8 @@ namespace PhysicalAssembly
                     foreach(var socket in body.GetComponentsInChildren<AssemblySocket>()) socket.transform.localPosition*=scale;
                 }
             }
+            // Blender-authored looks replace the factory renderers; physics and sockets above are untouched.
+            CarPartArtLibrary.Apply(part,scale);
             part.Bodies=root.GetComponentsInChildren<AssemblyBody>(true); part.Sockets=root.GetComponentsInChildren<AssemblySocket>(true);
             foreach(var body in part.Bodies) body.Part=part;
             root.transform.SetPositionAndRotation(pose.position,pose.rotation); root.SetActive(true); Physics.SyncTransforms(); part.Initialize(world);

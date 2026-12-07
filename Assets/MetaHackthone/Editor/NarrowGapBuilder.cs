@@ -17,7 +17,6 @@ namespace PhysicalAssembly.Editor
         public const string ScenePath="Assets/MetaHackthone/Scenes/NarrowGap.unity";
         const string Art="Assets/MetaHackthone/Art/NarrowGap";
         const string SettingsPath="Assets/MetaHackthone/Generated/NarrowGapSettings.asset";
-        [MenuItem("MetaHackthone/Narrow Gap/Build level assets")]
         public static void Build()
         {
             BuildingSceneAuthoring.ProtectAuthoredScene(ScenePath);
@@ -95,7 +94,6 @@ namespace PhysicalAssembly.Editor
             }
             UnityEngine.Object.DestroyImmediate(clip); AssetDatabase.ImportAsset(path); return AssetDatabase.LoadAssetAtPath<AudioClip>(path);
         }
-        [MenuItem("MetaHackthone/Narrow Gap/Play level")]
         public static void Play()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) return;

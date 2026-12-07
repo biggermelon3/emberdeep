@@ -4,6 +4,8 @@
     "CloudGarden.Integration",
     "ShadowWorkshop.Integration",
     "ShadowWorkshop.Runtime",
+    "ShapeOfMemory",
+    "Unity.TextMeshPro",
     "PhysicalAssembly.Runtime",
     "PhysicalAssembly.MetaXR",
     "Oculus.Interaction",

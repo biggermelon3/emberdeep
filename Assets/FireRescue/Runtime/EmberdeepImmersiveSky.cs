@@ -50,6 +50,24 @@ namespace FireRescue
         public Vector3 Anchor=>anchor;
         public bool Seated=>seat.HasValue;
         public bool Roaming=>roaming;
+        // 0 day .. 1 night (LoopSpec §9 finale, EmberdeepCampFinaleView): a night palette, stars and a moon set off the
+        // window's forward. Same dome and draw; 0 everywhere else.
+        public float Night {get;set;}
+        // Time of day (LoopSpec §8.1, EmberdeepDaylight): the day palette the night falls from: gradient, the sun's glow and
+        // low disc (in the window's frame, so on the board's sun side wherever it was placed), hills and clouds. Unset: the
+        // shader's defaults, the fixed evening before 2026-12-04.
+        public bool HasDay {get;private set;}
+        public EmberdeepTimeOfDay.Look Day {get;private set;}
+        static readonly int HorizonId=Shader.PropertyToID("_SkyHorizon"),ZenithId=Shader.PropertyToID("_SkyZenith"),GlowId=Shader.PropertyToID("_SunGlow"),
+            GlowAtId=Shader.PropertyToID("_SunGlowAt"),HillsId=Shader.PropertyToID("_HillTint"),CloudBaseId=Shader.PropertyToID("_CloudBase"),CloudTopId=Shader.PropertyToID("_CloudTop");
+        public void SetDay(in EmberdeepTimeOfDay.Look look){Day=look;HasDay=true;if(material)WriteDay();}
+        void WriteDay()
+        {
+            var d=Day;
+            material.SetVector(HorizonId,d.Horizon);material.SetVector(ZenithId,d.Zenith);material.SetVector(GlowId,d.Glow);
+            material.SetVector(GlowAtId,new Vector4(d.GlowAzimuth*Mathf.Deg2Rad,d.GlowElevation*Mathf.Deg2Rad,d.GlowSpread,0));
+            material.SetVector(HillsId,d.Hills);material.SetVector(CloudBaseId,d.CloudBase);material.SetVector(CloudTopId,d.CloudTop);
+        }
 
         Camera view;
         Transform backdrop,arena;
@@ -98,6 +116,7 @@ namespace FireRescue
             var renderer=sphere.GetComponent<MeshRenderer>();renderer.sharedMaterial=material;
             renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;
             renderer.lightProbeUsage=LightProbeUsage.Off;renderer.reflectionProbeUsage=ReflectionProbeUsage.Off;
+            if(HasDay)WriteDay();
             configured=true;Progress=immediate?1:0;Tick(0,false);
         }
         public void Tick(float dt,bool ready)
@@ -132,6 +151,7 @@ namespace FireRescue
             if(ready && float.IsFinite(dt) && dt>0)skyClock+=Mathf.Min(dt,.1f);
             material.SetFloat("_SkyTime",skyClock);
             material.SetFloat("_Reveal",Progress);
+            material.SetFloat("_Night",Mathf.Clamp01(Night));
         }
         // Home = the seat, or the eye latched when the main subject last moved (placement). Beyond Leash the window
         // roams with the head, re-anchoring in Leash-sized steps that Ease glides over.
@@ -213,7 +233,7 @@ namespace FireRescue
                         // The hammer pump at the front corner on this side (both sides, so a water-hand swap does not move the
                         // window). The right-hand tray used to cover it; since the tray is centred (headset test 4) it is its own box.
                         float capTop=EmberdeepBoardLayout.PumpHeightFor(EmberdeepPlayArea.Height)+EmberdeepHammerPumpView.CapTopHeight/FireMiniature.Scale;
-                        var at=new Vector3(pump*EmberdeepWaterTuning.PumpSideX,0,EmberdeepWaterTuning.PumpForward);
+                        var at=new Vector3(pump*EmberdeepWaterTuning.PumpSideX,0,EmberdeepBoardLayout.PumpForwardFor(EmberdeepPlayArea.Distance));
                         var pumpBox=new Bounds();
                         pumpBox.SetMinMax(new Vector3(at.x-PumpHalfWidth,board.max.y-.15f,at.z-PumpHalfWidth),new Vector3(at.x+PumpHalfWidth,Mathf.Max(capTop,board.max.y)+.3f,at.z+PumpHalfWidth));
                         footprint.Add(pumpBox);

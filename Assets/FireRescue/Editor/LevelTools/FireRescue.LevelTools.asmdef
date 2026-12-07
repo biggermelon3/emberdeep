@@ -1,0 +1,9 @@
+{
+  "name": "FireRescue.LevelTools",
+  "references": [
+    "FireRescue.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
+}

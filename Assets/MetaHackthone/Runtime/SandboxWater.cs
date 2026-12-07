@@ -8,6 +8,7 @@ namespace PhysicalAssembly
     {
         public const float SurfaceY = -.18f;
         public bool Contacted { get; private set; }
+        public Vector3 ContactPoint { get; private set; }
         GravityGarage25DCourse course;
         Material material, splashMaterial;
         GameObject surface, splash;
@@ -37,11 +38,11 @@ namespace PhysicalAssembly
             hit.y=SurfaceY;return crossed;
         }
         readonly SandboxWaterContactHistory contacts=new();
-        public bool CheckContact(IEnumerable<Collider> colliders)
+        public bool CheckContact(IEnumerable<Collider> colliders, bool showLegacySplash=true)
         {
             if(Contacted)return true;
             if(!contacts.Check(colliders,course.transform.up,course.Coordinates,new Bounds(new Vector3(9,(SurfaceY-10000)*.5f,0),new Vector3(19,10000+SurfaceY,8)),out var hit))return false;
-            Contacted=true;ShowSplash(course.Point(hit.x,SurfaceY,hit.z));return true;
+            Contacted=true;ContactPoint=course.Point(hit.x,SurfaceY,hit.z);if(showLegacySplash)ShowSplash(ContactPoint);return true;
         }
         void ShowSplash(Vector3 point)
         {

@@ -106,6 +106,8 @@ namespace FireRescue.Tests
                 hud.PlaneAvailable=true;hud.PlaneCharge01=.6f;yield return Wait(.5f);
                 Assert.AreEqual(2,hud.MeterCharred);Assert.True(hud.PlaneVisible);
                 Assert.AreNotEqual(hud.SheepColor(0),hud.SheepColor(1));Assert.AreNotEqual(hud.SheepColor(1),hud.SheepColor(2));
+                // Losses only (owner's playtest round 2, 2026-12-05): a saved sheep stays cream like a waiting one, no green.
+                Assert.AreEqual(EmberdeepRimHud.SheepAlive,hud.SheepColor(0),"saved: alive");Assert.AreEqual(EmberdeepRimHud.SheepAlive,hud.SheepColor(2),"waiting: alive");
                 Capture(game,"3-fight-hud",50);Capture(game,"3b-fight-wide",38);
                 hud.PlaneAvailable=false;run.Animals[1].OnFire=false;
 

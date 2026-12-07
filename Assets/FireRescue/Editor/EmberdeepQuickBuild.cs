@@ -18,19 +18,17 @@ namespace FireRescue.Editor
     public static class EmberdeepQuickBuild
     {
         public const string PicoApk="Builds/Emberdeep-Pico.apk",QuestApk="Builds/Emberdeep-Quest.apk";
-        const string Menu="Emberdeep/";
 
-        [MenuItem(Menu+"Build PICO APK",false,100)] static void PicoMenu()=>Finish(true,Build(true,false),false);
-        [MenuItem(Menu+"Build PICO APK (development)",false,101)] static void PicoDevelopmentMenu()=>Finish(true,Build(true,true),false);
-        [MenuItem(Menu+"Build PICO APK and run",false,102)] static void PicoRunMenu()=>Finish(true,Build(true,false),true);
-        [MenuItem(Menu+"Install last PICO APK and run",false,103)] static void PicoInstallMenu()=>InstallAndLaunch(true);
+        static void PicoMenu()=>Finish(true,Build(true,false),false);
+        static void PicoDevelopmentMenu()=>Finish(true,Build(true,true),false);
+        static void PicoRunMenu()=>Finish(true,Build(true,false),true);
+        static void PicoInstallMenu()=>InstallAndLaunch(true);
 
-        [MenuItem(Menu+"Build Quest APK",false,120)] static void QuestMenu()=>Finish(false,Build(false,false),false);
-        [MenuItem(Menu+"Build Quest APK (development)",false,121)] static void QuestDevelopmentMenu()=>Finish(false,Build(false,true),false);
-        [MenuItem(Menu+"Build Quest APK and run",false,122)] static void QuestRunMenu()=>Finish(false,Build(false,false),true);
-        [MenuItem(Menu+"Install last Quest APK and run",false,123)] static void QuestInstallMenu()=>InstallAndLaunch(false);
+        static void QuestMenu()=>Finish(false,Build(false,false),false);
+        static void QuestDevelopmentMenu()=>Finish(false,Build(false,true),false);
+        static void QuestRunMenu()=>Finish(false,Build(false,false),true);
+        static void QuestInstallMenu()=>InstallAndLaunch(false);
 
-        [MenuItem(Menu+"Build PICO + Quest APKs",false,140)]
         static void BothMenu()
         {
             Build(true,false);Build(false,false);

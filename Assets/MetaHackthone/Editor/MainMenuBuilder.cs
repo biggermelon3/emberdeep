@@ -27,7 +27,7 @@ namespace PhysicalAssembly.Editor
                 return;
             }
             if(EditorBuildSettings.scenes.FirstOrDefault(s=>s.enabled)?.path!=ScenePath)
-                throw new BuildFailedException("MainMenu must be the first enabled build scene. Use MetaHackthone/Main Menu/Create or update startup menu.");
+                throw new BuildFailedException("MainMenu must be the first enabled build scene. Run MainMenuBuilder.Build() to make it.");
         }
         public static void EnsureFirstScene()
         {
@@ -35,7 +35,6 @@ namespace PhysicalAssembly.Editor
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(ScenePath,true)}
                 .Concat(EditorBuildSettings.scenes.Where(s=>s.path!=ScenePath)).ToArray();
         }
-        [MenuItem("MetaHackthone/Main Menu/Create or update startup menu")]
         public static void Build()
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play mode first.");
@@ -48,6 +47,8 @@ namespace PhysicalAssembly.Editor
                 if(!prefab) throw new InvalidOperationException("Shared player prefab is missing.");
                 var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
                 var menu=new GameObject("Main Menu").AddComponent<MainMenuBootstrap>(); menu.PlayerPrefab=prefab;
+                // The mini-game collection table replaces the mode cards when its prefab is in the project.
+                menu.CollectionPrefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/CrystalTable/CrystalTableMenu.prefab");
                 menu.PanelMaterial=Material("Panel",new Color(.025f,.045f,.065f));
                 menu.CardMaterial=Material("Card",new Color(.065f,.13f,.16f));
                 menu.AccentMaterial=Material("Placement",new Color(.07f,.27f,.25f));

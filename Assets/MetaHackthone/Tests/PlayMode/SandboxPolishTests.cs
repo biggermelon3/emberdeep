@@ -7,66 +7,28 @@ namespace PhysicalAssembly.Tests
 {
     public sealed partial class DownhillTests
     {
-        [Test] public void PalmMenuRequiresDwellAndGestureReset()
+        [UnityTest] public IEnumerator FixedMenuStaysVisibleAndStartHoverOwnsPreview()
         {
-            var menu=root.AddComponent<SandboxPalmMenu>(); menu.Initialize(level);
-            var palm=new Vector3(0,1.2f,.4f); var head=new Vector3(0,1.6f,0);
-            Assert.IsFalse(menu.IsOpen);
-            menu.Sample(false,default,default,head,.1f);
-            menu.Sample(true,palm,Vector3.up,head,.34f); Assert.IsFalse(menu.IsOpen);
-            menu.Sample(true,palm,Vector3.up,head,.02f); Assert.IsTrue(menu.IsOpen);
-            menu.Close(); menu.Sample(true,palm,Vector3.up,head,1); Assert.IsFalse(menu.IsOpen);
-            menu.Sample(true,palm,Vector3.down,head,.01f);
-            menu.Sample(true,palm,Vector3.up,head,.51f); Assert.IsTrue(menu.IsOpen);
-            menu.Sample(false,palm,Vector3.up,head,.01f); Assert.IsTrue(menu.IsOpen); Assert.IsFalse(menu.CanPress);
-            menu.Sample(false,palm,Vector3.up,head,.6f); Assert.IsFalse(menu.IsOpen);
-        }
-        [Test] public void PalmOpeningAccumulatesOnlyValidRelaxedSamples()
-        {
-            var menu=root.AddComponent<SandboxPalmMenu>(); menu.Initialize(level);
-            var head=new Vector3(0,1.6f,0); var palm=new Vector3(0,.86f,.4f);
-            var normal=new Vector3(.89f,.46f,0).normalized;
-            menu.Sample(true,palm,normal,head,.20f,3);
-            menu.Sample(false,palm,normal,head,.14f,3);
-            Assert.That(menu.Progress,Is.EqualTo(.20f/.35f).Within(.001f));
-            menu.Sample(true,palm,normal,head,.14f,3); Assert.IsFalse(menu.IsOpen);
-            menu.Sample(true,palm,normal,head,.02f,3); Assert.IsTrue(menu.IsOpen);
-            menu.Sample(true,palm,Vector3.right,head,1,0); Assert.IsTrue(menu.IsOpen);
-            menu.Close(); menu.Sample(true,palm,normal,head,1,3); Assert.IsFalse(menu.IsOpen);
-            menu.Sample(true,palm,normal,head,.01f,2);
-            menu.Sample(true,palm,normal,head,.2f,3);
-            menu.Sample(true,palm,Vector3.right,head,.16f,3);
-            Assert.AreEqual(0,menu.Progress);
-            menu.Sample(true,palm,normal,head,.2f,3); Assert.IsFalse(menu.IsOpen);
-        }
-        [Test] public void PalmClosingHysteresisAndRepeatedDownUpNeedNoExtraReset()
-        {
-            var menu=root.AddComponent<SandboxPalmMenu>(); menu.Initialize(level);
-            var head=new Vector3(0,1.6f,0); var palm=new Vector3(0,1,.4f);
-            for(int i=0;i<3;i++) {
-                menu.Sample(true,palm,Vector3.up,head,.36f,3); Assert.IsTrue(menu.IsOpen);
-                menu.Sample(true,palm,Vector3.down,head,.19f,0); Assert.AreEqual(PalmMenuState.Closing,menu.State);
-                menu.Sample(true,palm,Vector3.right,head,.02f,0); Assert.AreEqual(PalmMenuState.Open,menu.State);
-                menu.Sample(true,palm,Vector3.down,head,.21f,0); Assert.IsFalse(menu.IsOpen);
-            }
-            menu.Sample(true,palm,Vector3.up,head,.36f);
-            var pose=level.Presentation.Interface.LeftPanel.position;
-            menu.Sample(false,Vector3.zero,Vector3.zero,head,.59f); Assert.IsTrue(menu.IsOpen);
-            Assert.AreEqual(pose,level.Presentation.Interface.LeftPanel.position); Assert.IsFalse(menu.CanPress);
-            menu.Sample(true,palm,Vector3.up,head,.01f,0); Assert.IsTrue(menu.CanPress);
-            menu.Sample(true,new Vector3(0,.66f,.4f),Vector3.up,head,1,0); Assert.IsTrue(menu.IsOpen);
-            menu.Sample(true,new Vector3(0,.64f,.4f),Vector3.up,head,.29f,0); Assert.IsTrue(menu.IsOpen);
-            menu.Sample(true,new Vector3(0,.64f,.4f),Vector3.up,head,.02f,0); Assert.IsFalse(menu.IsOpen);
-        }
-        [Test] public void PalmSuppressionClosesAndRequiresLeavingPose()
-        {
-            var menu=root.AddComponent<SandboxPalmMenu>(); menu.Initialize(level);
-            var head=Vector3.up*1.6f; var palm=Vector3.up*1.2f;
-            menu.Sample(true,palm,Vector3.up,head,.4f);
-            menu.Sample(true,palm,Vector3.up,head,.01f,4,true); Assert.IsFalse(menu.IsOpen);
-            menu.Sample(true,palm,Vector3.up,head,1); Assert.IsFalse(menu.IsOpen);
-            menu.Sample(true,palm,Vector3.down,head,.01f);
-            menu.Sample(true,palm,Vector3.up,head,.4f); Assert.IsTrue(menu.IsOpen);
+            level.Course.SandboxPolish=true;
+            var ui=level.Presentation.Interface;
+            Assert.IsTrue(ui.LeftPanel.gameObject.activeInHierarchy);
+            var position=ui.LeftPanel.position;
+            AddWheel(workshop,level.Kit[1],1,0);
+            yield return null;
+            Assert.IsFalse(level.SoulStreamActive);
+            level.Presentation.ReadyButton.SetInteractionState(true,false);
+            yield return null;
+            Assert.IsTrue(level.SoulStreamActive);
+            level.Presentation.ReadyButton.SetInteractionState(false,false);
+            yield return null;
+            Assert.IsFalse(level.SoulStreamActive);
+            Assert.AreEqual(position,ui.LeftPanel.position);
+            Assert.IsTrue(level.TryStart());
+            yield return null;
+            Assert.IsTrue(ui.LeftPanel.gameObject.activeInHierarchy);
+            Assert.IsFalse(level.SoulStreamActive);
+            level.RestoreBuildImmediately();
+            Assert.IsTrue(ui.LeftPanel.gameObject.activeInHierarchy);
         }
         [UnityTest] public IEnumerator SandboxBoundaryReturnsOnlyReleasedLooseParts()
         {

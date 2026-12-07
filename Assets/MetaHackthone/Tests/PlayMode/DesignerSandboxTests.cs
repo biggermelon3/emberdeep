@@ -58,9 +58,17 @@ namespace PhysicalAssembly.Tests
             foreach(float angle in new[]{90f,179f,181f,270f,360f,450f}) {
                 var turn=Quaternion.AngleAxis(angle,up); grip.position=center+turn*radius;
                 Level.SampleWheel(hand,true,.014f,true,0,grip,true,.1f);
+                // Wheel motion is resolved by physics ticks, with a bounded angular speed.
+                var simulation=Physics.simulationMode;
+                try {
+                    Physics.simulationMode=SimulationMode.Script;
+                    for(int tick=0;tick<240 && Quaternion.Angle(turn*poses[0].rotation,bodies[0].Rigidbody.rotation)>.02f;tick++) {
+                        Level.SendMessage("FixedUpdate"); Physics.Simulate(Time.fixedDeltaTime);
+                    }
+                } finally { Physics.simulationMode=simulation; }
                 Level.Presentation.FollowCore(Level.Core); // also exercise the next LateUpdate
                 for(int i=0;i<bodies.Length;i++) {
-                    Assert.Less(Vector3.Distance(pivot+turn*(poses[i].position-pivot),bodies[i].Rigidbody.position),.0001f);
+                    Assert.Less(Vector3.Distance(pivot+turn*(poses[i].position-pivot),bodies[i].Rigidbody.position),.002f,"Physics-resolved group position");
                     Assert.Less(Quaternion.Angle(turn*poses[i].rotation,bodies[i].Rigidbody.rotation),.05f);
                 }
                 Assert.Less(Quaternion.Angle(turn*gridRotation,group.rotation),.05f);
@@ -81,16 +89,18 @@ namespace PhysicalAssembly.Tests
             Assert.Less(Vector3.Distance(release.position,after.position),.0001f);
             Assert.Less(Quaternion.Angle(release.rotation,after.rotation),.05f);
             var beforeOpen=Level.Core.MainBody.Rigidbody.rotation;
-            Level.SampleWheel(hand,true,.025f,false,0,new Pose(center-radius,Quaternion.identity),true,.2f);
+            Level.SampleWheel(hand,true,.04f,false,0,new Pose(center-radius,Quaternion.identity),true,.2f);
+            Assert.IsTrue(Level.Rotating);
+            Level.SampleWheel(hand,true,.04f,false,0,new Pose(center-radius,Quaternion.identity),true,.29f);
             Assert.IsFalse(Level.Rotating); Assert.IsFalse(workshop.World.ExternalHold);
             Assert.Less(Quaternion.Angle(beforeOpen,Level.Core.MainBody.Rigidbody.rotation),.01f);
             grip.position=wheel.position+wheel.right*DownhillRotationWheel.Radius;
             Assert.IsTrue(Level.SampleWheel(hand,true,.014f,true,0,grip,true,.3f));
             Level.SampleWheel(hand,false,0,false,0,default,false,.4f); Assert.IsTrue(Level.Rotating);
-            Level.SampleWheel(hand,false,0,false,0,default,false,.7f); Assert.IsFalse(Level.Rotating);
-            Assert.IsFalse(workshop.World.ExternalHold);
-            Assert.IsFalse(Level.SampleWheel(hand,true,.014f,true,0,grip,true,.8f));
-            Level.SampleWheel(hand,true,.03f,false,0,grip,true,.9f);
+            Level.SampleWheel(hand,false,0,false,0,default,false,.7f); Assert.IsTrue(Level.Rotating);
+            Assert.IsTrue(workshop.World.ExternalHold);
+            Level.SampleWheel(hand,true,.04f,false,0,grip,true,.8f);
+            Level.SampleWheel(hand,true,.04f,false,0,grip,true,.9f); Assert.IsFalse(Level.Rotating);
             Assert.IsTrue(Level.SampleWheel(hand,true,.014f,true,0,grip,true,1)); Level.CancelRotation();
             Assert.IsTrue(Level.TryStart()); Assert.IsFalse(wheel.gameObject.activeInHierarchy);
             Assert.IsFalse(arch.gameObject.activeInHierarchy);
@@ -320,10 +330,15 @@ namespace PhysicalAssembly.Tests
             var drivers=new[]{new HandGrabDriver(world,0),new HandGrabDriver(world,1)}; var pose=PartGrip(selected);
             drivers[first].Sample(true,.04f,false,pose,selected,true,0); drivers[first].Sample(true,.014f,true,pose,selected,true,.01f);
             drivers[second].Sample(true,.04f,false,pose,selected,true,.02f); drivers[second].Sample(true,.014f,true,pose,selected,true,.03f);
+            // The same selected part joins as a two-hand hold; releasing the first hand hands the whole group over.
+            Assert.IsTrue(world.IsTwoHanded(first)); CollectionAssert.AreEquivalent(parts,world.HeldParts(second)); Assert.AreEqual(5,world.Connections.Count);
+            drivers[first].Sample(true,.04f,false,pose,selected,true,.04f); drivers[first].Sample(true,.04f,false,pose,selected,true,.13f);
             Assert.IsNull(world.HeldPart(first)); CollectionAssert.AreEquivalent(parts,world.HeldParts(second)); Assert.AreEqual(5,world.Connections.Count);
-            drivers[first].Sample(true,.014f,true,pose,selected,true,.04f); Assert.IsNull(world.HeldPart(first));
+            Assert.IsFalse(world.IsTwoHanded(second));
             drivers[second].Sample(false,0,false,default,null,false,.2f); Assert.IsTrue(world.HasHolds);
-            drivers[second].Sample(false,0,false,default,null,false,.5f); Assert.IsFalse(world.HasHolds);
+            drivers[second].Sample(false,0,false,default,null,false,.5f); Assert.IsTrue(world.HasHolds);
+            drivers[second].Sample(true,.04f,false,pose,null,false,.6f);
+            drivers[second].Sample(true,.04f,false,pose,null,false,.7f); Assert.IsFalse(world.HasHolds);
         }
         [Test] public void RejectedSplitPreservesGroupAndRepeatedSplitsStayIndependent()
         {
@@ -369,16 +384,22 @@ namespace PhysicalAssembly.Tests
             var pose=drag.Sample(new Ray(new Vector3(3,4,5),Vector3.down)); Assert.AreEqual(new Vector3(3,2,5),pose.position);
             Assert.AreEqual(pose.position,drag.Sample(new Ray(Vector3.zero,Vector3.forward)).position);
         }
-        [Test] public void TrackingLossClearsRayIntentAndPreservesFreeAssembly()
+        [Test] public void TrackingLossFreezesAssemblyUntilConfirmedOpeningClearsRayIntent()
         {
             Assert.IsTrue(Level.TryLoadDesignerExample()); var branch=Level.Kit[1]; var world=workshop.World;
             var driver=new HandGrabDriver(world,0); var pose=new Pose(branch.MainBody.Rigidbody.position,Quaternion.identity);
             driver.Sample(true,.1f,false,pose,branch,true,1);
             driver.Sample(true,.01f,true,pose,branch,true,1.1f); Assert.AreSame(branch,world.HeldPart(0));
             Level.DragBuilder.SetAim(0,new SandboxDragBuilder.Aim {ray=new Ray(Vector3.up,Vector3.down),maxDistance=2,angle=3});
+            var keptEdges=world.Connections.Select(e=>e.id).ToArray();
             driver.Sample(false,0,false,default,null,false,1.2f); Assert.AreSame(branch,world.HeldPart(0));
-            driver.Sample(false,0,false,default,null,false,1.5f); Assert.IsFalse(world.HasHolds);
-            Assert.IsFalse(Level.DragBuilder.HasAim(branch,out _)); Assert.AreEqual(5,world.Connections.Count);
+            var frozen=branch.MainBody.Rigidbody.position;
+            driver.Sample(false,0,false,default,null,false,1.5f); Assert.IsTrue(world.HasHolds);
+            Assert.AreEqual(frozen,branch.MainBody.Rigidbody.position);
+            driver.Sample(true,.04f,false,pose,null,false,1.6f);
+            driver.Sample(true,.04f,false,pose,null,false,1.7f); Assert.IsFalse(world.HasHolds);
+            Assert.IsFalse(Level.DragBuilder.HasAim(branch,out _));
+            CollectionAssert.IsSubsetOf(keptEdges,world.Connections.Select(e=>e.id));
         }
         [Test] public void TargetHeldByOtherHandCannotBeAcquired()
         {

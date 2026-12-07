@@ -1,4 +1,4 @@
 {
   "name": "PhysicalAssembly.MetaXR",
-  "references": ["PhysicalAssembly.Runtime", "Oculus.Interaction", "Oculus.Interaction.OVR", "Oculus.VR", "Unity.XR.Management", "Unity.XR.OpenXR", "Unity.XR.OpenXR.Features.PICOSupport"]
+  "references": ["PhysicalAssembly.Runtime", "Oculus.Interaction", "Oculus.Interaction.OVR", "Oculus.VR", "Unity.InputSystem", "Unity.XR.Hands", "Unity.XR.Management", "Unity.XR.OpenXR", "Unity.XR.OpenXR.Features.PICOSupport", "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Core.Runtime"]
 }
